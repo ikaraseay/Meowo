@@ -141,7 +141,12 @@ class MeowoRuntime(
             UILoader.load(
                 requireNotNull(javaClass.getResourceAsStream("/ui.yml")) { "ui.yml is missing from the jar" },
                 plugin.dataFolder.resolve("ui.yml"),
-            ),
+            ).also { layout ->
+                // The loader repairs what it can — an operator screen with no cells falls back to the
+                // shipped one — and a repair the operator cannot see is indistinguishable from the file
+                // being ignored.
+                layout.warnings.forEach { plugin.logger.warning("ui.yml: $it") }
+            },
         )
         Bukkit.getServicesManager().register(UIAPI::class.java, uiService, plugin, ServicePriority.Normal)
         routes += AutoCloseable {

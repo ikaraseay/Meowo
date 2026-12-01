@@ -29,12 +29,18 @@ import java.util.UUID
  *
  * ### The drawing order is the whole trick
  *
- * Items are placed chrome first, then the rail, then the pillars, then the configured buttons — all through
- * `set` on the same menu, where later writes win. So **a page can always claim a cell and keep it.** The
- * earlier version bound the rail last and painted over the page turns and the create button, which produced
- * a menu that looked right and could not be used. `onBuild` is deliberately not used for this: the paged menu
- * declares a different callback shape than the plain one, and depending on which overload wins is how that
- * bug happened in the first place.
+ * Scenery is painted when the inventory is **created**; everything that is not scenery — the rail, the
+ * configured buttons, a page's own cells — is registered afterwards.
+ *
+ * That split is not cosmetic. TabooLib composes build callbacks **newest-first** (measured in
+ * `ChestImpl$onBuild`: the callback registered last runs first), so the readable order "set the frame,
+ * then set the buttons" is exactly backwards at runtime: the frame ran last and covered every button.
+ * A real server showed a menu of nothing but glass panes, while the layout tests — which only read the
+ * config — were green. Painting the scenery at inventory creation is the one point that is guaranteed
+ * to come before every callback, so the buttons are never painted over.
+ *
+ * `onInventoryCreate` is used rather than `onBuild` because the paged menu and the plain one both
+ * expose it, while their `onBuild` shapes differ.
  *
  * ### What cannot be tested here
  *
@@ -136,13 +142,10 @@ class UIRenderer(
         onClick(lock = true)
 
         if (screen.chrome) {
-            MenuChrome.frame(screen.rows).forEach { (slot, chrome) -> set(slot, chrome) }
-            // The map's own surface: glass in every cell of the content area. A hole in a screen reads as
-            // something missing, and a row of twenty-eight holes reads as noise — the single biggest
-            // reason a menu looks "messy". A socket says "an entry could go here" and says nothing else.
-            if (screen.layout == ScreenLayout.ATLAS) {
-                MenuChrome.ATLAS_GRID.forEach { slot -> set(slot, MenuChrome.socket()) }
-            }
+            // Scenery first, at creation. It must not be registered as a build callback: those run
+            // newest-first, and the frame registered here would run after — and over — the buttons.
+            val scenery = MenuChrome.frame(screen.rows)
+            onInventoryCreate { inventory -> scenery.forEach { (slot, item) -> inventory.setItem(slot, item) } }
             defaults(player, screen).forEach { (slot, cell) -> set(slot, cell) }
         }
 
@@ -185,12 +188,16 @@ class UIRenderer(
             menuLocked(true)
 
             if (screen.chrome) {
-                MenuChrome.frame(screen.rows).forEach { (slot, chrome) -> set(slot, chrome) }
+                // The frame and the empty list cells are scenery; see the note on the class. A list's
+                // elements and its page turns are build callbacks, so the scenery has to be in place
+                // before them or it paints over them.
+                val scenery = buildMap {
+                    putAll(MenuChrome.frame(screen.rows))
+                    screen.contentSlots.forEach { put(it, MenuChrome.socket()) }
+                }
+                onInventoryCreate { inventory -> scenery.forEach { (slot, item) -> inventory.setItem(slot, item) } }
                 defaults(player, screen).forEach { (slot, cell) -> set(slot, cell) }
             }
-            // Placeholders first; the framework overwrites the cells an element lands on, so an unused cell
-            // reads as room for an entry rather than as a hole.
-            if (screen.chrome) screen.contentSlots.forEach { slot -> set(slot, MenuChrome.socket()) }
 
             slots(screen.contentSlots)
             elements { elements }

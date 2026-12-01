@@ -46,17 +46,37 @@ object UILoader {
         shipped.getConfigurationSection("screens")?.let { ids += it.getKeys(false) }
         operator?.getConfigurationSection("screens")?.let { ids += it.getKeys(false) }
 
+        val warnings = mutableListOf<String>()
         val screens = ids.associateWith { id ->
             // Per screen: the operator's section wins outright, so "replace this screen" is one block rather
             // than a merge the operator has to reason about.
-            val section = operator?.getConfigurationSection("screens.$id")
-                ?: shipped.getConfigurationSection("screens.$id")
-                ?: invalid("screen '$id' has no definition")
+            val shippedScreen = shipped.getConfigurationSection("screens.$id")
+            val operatorScreen = operator?.getConfigurationSection("screens.$id")
+            // One exception, and it is not a preference: a screen with **no buttons at all** is an empty
+            // menu. Nobody customises a menu into nothing on purpose — it means the block was truncated,
+            // hand-written without its cells, or left over from an older layout. Falling back to the
+            // shipped screen is the difference between a menu and a wall of glass.
+            val section = when {
+                operatorScreen == null -> shippedScreen
+                operatorScreen.hasButtons() -> operatorScreen
+                else -> {
+                    if (shippedScreen != null && shippedScreen.hasButtons()) {
+                        warnings += "screen '$id': the operator's block declares no buttons; the shipped screen was used"
+                        shippedScreen
+                    } else {
+                        operatorScreen
+                    }
+                }
+            } ?: invalid("screen '$id' has no definition")
             parseScreen(id, section, defaultRows)
         }
         require(screens.isNotEmpty()) { "ui.yml defines no screens" }
-        return UILayout(screens, defaultRows)
+        return UILayout(screens, defaultRows, warnings)
     }
+
+    /** Whether a screen block actually places a cell. A block that only styles an empty screen is not a screen. */
+    private fun ConfigurationSection.hasButtons(): Boolean =
+        getConfigurationSection("buttons")?.getKeys(false)?.isNotEmpty() == true
 
     /**
      * A bad layout is an argument problem, so one exception type covers it: a caller can catch "this file

@@ -260,6 +260,55 @@ screens:
         assertEquals("pomodoro start \"深度工作\"", UICommand.fill("pomodoro start \"{name}\"", preset, 0))
     }
 
+    @Test fun `every shipped screen places at least one cell`() {
+        // A screen with no cells is an empty menu: the frame is drawn and nothing can be clicked. That
+        // happened on a real server — a hand-written `ui.yml` screen with a title and no buttons kept
+        // winning over the shipped block — so the shipped file is checked for it as well.
+        val layout = UILoader.load(javaClass.getResourceAsStream("/ui.yml")!!, null)
+
+        layout.screens.values.forEach { screen ->
+            assertTrue(screen.buttons.isNotEmpty(), "${screen.id} ships no buttons, so it can only draw its frame")
+        }
+    }
+
+    @Test fun `an operator screen with no cells falls back to the shipped one`() {
+        // The block a server actually hit: a screen that only restyles the menu and places nothing. The
+        // operator's title is not worth an unusable menu, so the shipped screen opens and the log says why.
+        val layout = load(
+            """
+            defaults:
+              rows: 6
+            screens:
+              pomodoro:
+                title: my-title
+            """.trimIndent(),
+        )
+
+        val screen = layout.screen("pomodoro")!!
+        assertEquals("pomodoro-main-title", screen.title, "the shipped screen must be used")
+        assertTrue(screen.buttons.containsKey(10), "the shipped cell must be there: ${screen.buttons.keys}")
+        assertTrue(layout.warnings.any { it.contains("pomodoro") }, "the fallback must be said out loud: ${layout.warnings}")
+    }
+
+    @Test fun `an operator screen with its own cells still wins`() {
+        val layout = load(
+            """
+            defaults:
+              rows: 6
+            screens:
+              pomodoro:
+                title: my-title
+                buttons:
+                  10: { icon: CLOCK, name: my-name, action: "pomodoro start" }
+            """.trimIndent(),
+        )
+
+        val screen = layout.screen("pomodoro")!!
+        assertEquals("my-title", screen.title)
+        assertEquals("my-name", screen.buttons.getValue(10).name)
+        assertTrue(layout.warnings.isEmpty(), "a real customisation is not a warning: ${layout.warnings}")
+    }
+
     @Test fun `a template also takes values the module knows and the config does not`() {
         // A home screen's commands need the slot of the home being shown, which only the module holds; the
         // command still lives in `ui.yml`, so the layout stays in the config.

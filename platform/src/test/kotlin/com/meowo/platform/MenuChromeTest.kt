@@ -89,16 +89,6 @@ class MenuChromeTest {
         assertEquals(Material.GRAY_STAINED_GLASS_PANE, MenuChrome.socket().type)
     }
 
-    @Test fun `the map's content area is the grid between the title column and the frame`() {
-        assertEquals(28, MenuChrome.ATLAS_GRID.size, "four rows of seven")
-        assertEquals(MenuChrome.ATLAS_GRID.distinct().size, MenuChrome.ATLAS_GRID.size, "no cell twice")
-        MenuChrome.ATLAS_GRID.forEach { slot ->
-            assertTrue(slot in 10..43, "the content area lives inside the grid rows, found $slot")
-            assertTrue(slot % 9 in 1..7, "the title column and the frame are not content, found $slot")
-        }
-        assertEquals((10..43).filter { it % 9 in 1..7 }.toSet(), MenuChrome.ATLAS_GRID.toSet())
-    }
-
     @Test fun `every chrome item hides its name so tooltips stay about the button`() {
         val items = MenuChrome.frame(6).values + MenuChrome.socket()
         items.forEach { item ->

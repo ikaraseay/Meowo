@@ -70,18 +70,6 @@ object MenuChrome {
     val ROW_RANGE = 1..6
 
     /**
-     * The map's content area: four rows of seven, between the title column and the frame.
-     *
-     * Published here because it is a fact about the house style, not about one screen: every atlas screen
-     * has the same map, and a screen that drew its content somewhere else would be a different map. The
-     * cells are drawn as **sockets** — glass, no name, no click — so an empty cell reads as a place an
-     * entry could go rather than as a hole in the screen.
-     */
-    val ATLAS_GRID: List<Int> = buildList {
-        for (row in 1..4) for (column in 1..7) add(row * 9 + column)
-    }
-
-    /**
      * The border and the two flanking pillars for a [rows]-row menu.
      *
      * The content grid is deliberately left untouched: an empty `slot 20` must stay empty so a screen

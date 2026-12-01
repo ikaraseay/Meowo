@@ -196,6 +196,13 @@ data class UILayout(
     val screens: Map<String, UIScreen>,
     /** Rows every screen gets unless it says otherwise; the rail needs a bottom row. */
     val defaultRows: Int,
+    /**
+     * Things the operator should know about the file, as one line each.
+     *
+     * Only for problems the loader could repair — an operator screen with no cells, for instance — so the
+     * menu still works while the log says why it does not look like the file says.
+     */
+    val warnings: List<String> = emptyList(),
 ) {
     fun screen(id: String): UIScreen? = screens[id]
 
