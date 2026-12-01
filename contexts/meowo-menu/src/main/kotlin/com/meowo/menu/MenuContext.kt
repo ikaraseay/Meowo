@@ -59,8 +59,18 @@ class MenuContext(private val host: PlatformHost) : Context, Listener, MenuAPI {
                     // The way back is remembered by the UI module, so this command only says which page
                     // of the list to open.
                     "homes" -> openHomes(sender.uniqueId, args.getOrNull(1)?.toIntOrNull()?.minus(1) ?: 0)
-                    "share" -> Section.of(args.getOrNull(1))?.let { share(sender, it) }
-                        ?: host.messages.send(sender, "menu-unavailable")
+                    "share" -> {
+                        val target = args.getOrNull(1)
+                        val shared = Section.of(target)
+                        when {
+                            shared != null -> share(sender, shared.label, shared.slug)
+                            target == "homes" && host.commands.isVisible(sender, "home") -> {
+                                val page = args.getOrNull(2)?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+                                share(sender, "menu-item-homes", "homes $page")
+                            }
+                            else -> host.messages.send(sender, "menu-unavailable")
+                        }
+                    }
                     "gender" -> setGender(sender, args.getOrNull(1))
                     "mail" -> runChatShortcut(sender, "mail")
                     "commands" -> runChatShortcut(sender, "help")
@@ -75,25 +85,22 @@ class MenuContext(private val host: PlatformHost) : Context, Listener, MenuAPI {
         resources += host.events.subscribe(AvatarChanged::class.java) { event ->
             val player = Bukkit.getPlayer(event.player) ?: return@subscribe
             if (!active.get() || !player.isOnline) return@subscribe
-            // Only the menu is repainted, and only if the player is looking at it: the UI service drops a
-            // repaint for a screen that is not on show, so a player who walked off to another screen is
-            // left alone.
             ui()?.refresh(event.player, Section.SETTINGS.screen, avatarCells(player))
         }
     }
 
     private fun main(player: Player, section: Section = Section.OVERVIEW) {
         if (!active.get() || !player.isOnline) return
-        ui()?.open(
+        val ui = ui() ?: return
+        val overrides = if (section == Section.SETTINGS) buildMap {
+            if (!host.commands.hasRoute("nickname")) put(34, hidden)
+            putAll(avatarCells(player))
+            putAll(genderCells(player))
+        } else emptyMap()
+        if (section == Section.SETTINGS && ui.openBackpack(player.uniqueId, section.screen, overrides)) return
+        ui.open(
             player.uniqueId, section.screen,
-            overrides = buildMap {
-                if (!host.commands.hasRoute("mail")) put(6, hidden)
-                if (section == Section.SETTINGS) {
-                    if (!host.commands.hasRoute("nickname")) put(34, hidden)
-                    putAll(avatarCells(player))
-                    putAll(genderCells(player))
-                }
-            },
+            overrides = overrides,
             bindings = UIBindings(
                 onClose = { player.closeInventory() },
             ),
@@ -101,7 +108,7 @@ class MenuContext(private val host: PlatformHost) : Context, Listener, MenuAPI {
         )
     }
 
-    private fun share(player: Player, section: Section) {
+    private fun share(player: Player, label: String, destination: String) {
         if (!player.hasPermission("meowo.chat.use")) {
             host.messages.send(player, "no-permission")
             return
@@ -119,9 +126,9 @@ class MenuContext(private val host: PlatformHost) : Context, Listener, MenuAPI {
         lastShared[player.uniqueId] = now
         for (recipient in Bukkit.getOnlinePlayers()) {
             if (!recipient.hasPermission("meowo.menu")) continue
-            val title = text(recipient, section.label)
+            val title = text(recipient, label)
             val open = host.messages.component(recipient, "menu-share-open")
-                .clickEvent(ClickEvent.runCommand("/meowo menu ${section.slug}"))
+                .clickEvent(ClickEvent.runCommand("/meowo menu $destination"))
             recipient.sendMessage(host.messages.component(recipient, "menu-share-line", player.name, title).append(open))
         }
     }
@@ -138,8 +145,11 @@ class MenuContext(private val host: PlatformHost) : Context, Listener, MenuAPI {
     private fun genderService() = Bukkit.getServicesManager().load(PlayerGenderAPI::class.java)
 
     private fun setGender(player: Player, value: String?) {
-        val gender = PlayerGender.entries.firstOrNull { it.name.lowercase(Locale.ROOT) == value }
         val service = genderService()
+        val gender = if (value == "cycle" && service != null) {
+            val current = service.genderOf(player.uniqueId)
+            PlayerGender.entries[(current.ordinal + 1) % PlayerGender.entries.size]
+        } else PlayerGender.entries.firstOrNull { it.name.lowercase(Locale.ROOT) == value }
         if (gender == null || service == null) {
             host.messages.send(player, "menu-unavailable")
             return
@@ -149,24 +159,17 @@ class MenuContext(private val host: PlatformHost) : Context, Listener, MenuAPI {
     }
 
     private fun genderCells(player: Player): Map<Int, UIAPI.UIElement> {
-        val selected = genderService()?.genderOf(player.uniqueId)
-        return mapOf(
-            21 to genderCell(selected, PlayerGender.MALE, "LIGHT_BLUE_DYE", "menu-gender-male", "menu-gender-male-lore"),
-            23 to genderCell(selected, PlayerGender.FEMALE, "PINK_DYE", "menu-gender-female", "menu-gender-female-lore"),
-            25 to genderCell(selected, PlayerGender.NONE, "PURPLE_DYE", "menu-gender-none", "menu-gender-none-lore"),
-        )
+        val selected = genderService()?.genderOf(player.uniqueId) ?: return mapOf(21 to hidden)
+        val element = when (selected) {
+            PlayerGender.MALE -> genderCell("LIGHT_BLUE_DYE", "menu-gender-male", 0x9BD8FA)
+            PlayerGender.FEMALE -> genderCell("PINK_DYE", "menu-gender-female", 0xF5B5D3)
+            PlayerGender.NONE -> genderCell("PURPLE_DYE", "menu-gender-none", 0xC9ADF5)
+        }
+        return mapOf(21 to element)
     }
 
-    private fun genderCell(selected: PlayerGender?, gender: PlayerGender, icon: String, name: String, lore: String): UIAPI.UIElement {
-        if (selected == null) return hidden
-        val current = selected == gender
-        val color = when (gender) {
-            PlayerGender.MALE -> 0x9BD8FA
-            PlayerGender.FEMALE -> 0xF5B5D3
-            PlayerGender.NONE -> 0xC9ADF5
-        }
-        return UIAPI.UIElement(icon, name, listOf(lore, if (current) "menu-gender-selected" else "menu-atlas-choose"), glint = current, color = color)
-    }
+    private fun genderCell(icon: String, name: String, color: Int): UIAPI.UIElement =
+        UIAPI.UIElement(icon, name, listOf("$name-lore", "menu-atlas-toggle"), action = "meowo menu gender cycle", color = color)
 
     /**
      * The two cells whose **content** depends on the player's own avatar.
@@ -300,6 +303,7 @@ class MenuContext(private val host: PlatformHost) : Context, Listener, MenuAPI {
                     UIAPI.UIElement("COMPASS", "menu-item-nav-off", listOf("menu-atlas-nav-off"), "meowo home nav off"),
                 )
             },
+            values = mapOf("section" to "homes"),
             bindings = UIBindings(
                 // No `onBack`: the UI module knows which screen the reader came from and reopens it as
                 // it was. This context used to keep that answer itself, and it was one of four.
@@ -345,11 +349,11 @@ class MenuContext(private val host: PlatformHost) : Context, Listener, MenuAPI {
         const val SCREEN_HOMES = "menu-homes"
 
         /** How many homes one page shows; must match `content-slots` in `ui.yml`. */
-        const val PER_PAGE = 28
+        const val PER_PAGE = 20
 
         /** The homes screen's own readouts, supplied by this context rather than the config. */
-        const val CELL_SUMMARY = 47
-        const val CELL_NAV_OFF = 6
+        const val CELL_SUMMARY = 20
+        const val CELL_NAV_OFF = 38
 
         const val CELL_PHANTOM = 30
         const val CELL_SIZE = 32

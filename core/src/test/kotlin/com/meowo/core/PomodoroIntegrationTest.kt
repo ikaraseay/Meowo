@@ -33,48 +33,48 @@ class PomodoroIntegrationTest {
 
     /**
      * Slot constants, named so a failure says *which function* moved rather than which integer did.
-     * They mirror the colonnade: seven heads on the first content row, extras on the lower rail.
+     * They mirror the 5×4 feature area and the glass frame.
      */
     private companion object {
-        const val STATUS_CORE = 47
+        const val STATUS_CORE = 50
         const val START_HEAD = 21
-        const val PAUSE_HEAD = 23
-        const val NEXT_HEAD = 30
-        const val STOP_HEAD = 25
-        const val GALLERY_HEAD = 32
-        const val CREATE_HEAD = 6
-        const val STATS_HEAD = 34
+        const val PAUSE_HEAD = 22
+        const val NEXT_HEAD = 24
+        const val STOP_HEAD = 23
+        const val GALLERY_HEAD = 13
+        const val CREATE_HEAD = 12
+        const val STATS_HEAD = 15
 
         /** The editor's field pillars, in the order they appear. */
-        const val NAME_HEAD = 10
-        const val WORK_HEAD = 11
-        const val BREAK_HEAD = 12
-        const val LONG_BREAK_HEAD = 13
-        const val SESSIONS_HEAD = 14
-        const val ICON_HEAD = 15
-        const val RESET_HEAD = 16
+        const val NAME_HEAD = 12
+        const val WORK_HEAD = 13
+        const val BREAK_HEAD = 14
+        const val LONG_BREAK_HEAD = 15
+        const val SESSIONS_HEAD = 16
+        const val ICON_HEAD = 21
+        const val RESET_HEAD = 22
 
         /** The editor's action crystals. */
         const val SAVE_CRYSTAL = 38
         const val DUPLICATE_CRYSTAL = 40
         const val DELETE_CRYSTAL = 42
-        const val BACK_CRYSTAL = 45
+        const val BACK_CRYSTAL = 44
 
         /** The gallery's own controls. */
-        const val GALLERY_CREATE = 6
-        const val GALLERY_BACK = 45
-        const val GALLERY_NEXT = 48
+        const val GALLERY_CREATE = 38
+        const val GALLERY_BACK = 44
+        const val GALLERY_NEXT = 52
 
-        /** Every page carries a close on the rail; pages with a parent also carry a back. */
-        const val CLOSE_CRYSTAL = 53
+        const val CLOSE_CRYSTAL = 47
 
         /** The confirmation page's two pillars. */
-        const val CONFIRM_NO = 45
-        const val CONFIRM_YES = 53
+        const val CONFIRM_NO = 11
+        const val CONFIRM_YES = 43
 
         /** First two cells of the content grid: the built-in preset, then the first custom one. */
-        const val GALLERY_FIRST = 10
-        const val GALLERY_SECOND = 11
+        const val GALLERY_FIRST = 23
+        const val GALLERY_SECOND = 24
+        const val GALLERY_THIRD = 33
 
         val mainActions = listOf(START_HEAD, PAUSE_HEAD, STOP_HEAD, NEXT_HEAD, GALLERY_HEAD, STATS_HEAD)
     }
@@ -185,11 +185,11 @@ class PomodoroIntegrationTest {
     /**
      * Whether a gallery cell holds a preset rather than an empty socket.
      *
-     * Every cell of the content grid is filled once the page is drawn — empty ones with a grey socket —
+     * Every cell of the content grid is filled once the page is drawn — empty ones with a white socket —
      * so `buttons.containsKey(slot)` says nothing about whether a preset is there.
      */
     private fun hasPresetAt(slot: Int): Boolean =
-        screens.page!!.buttons[slot]?.item?.type?.let { it != Material.GRAY_STAINED_GLASS_PANE } ?: false
+        screens.page!!.buttons[slot]?.item?.type?.let { it != Material.WHITE_STAINED_GLASS_PANE } ?: false
 
     private fun session() = context.sessionOf(player.uniqueId)
 
@@ -212,22 +212,20 @@ class PomodoroIntegrationTest {
         assertEquals("番茄钟", page.title)
         assertEquals(6, page.rows)
         mainActions.forEach { assertTrue(page.buttons.containsKey(it), "action at $it must exist") }
-        assertEquals(Material.CLOCK, page.buttons[4]?.item?.type)
         assertEquals(Material.PAPER, page.buttons[STATUS_CORE]?.item?.type)
-        assertTrue(page.buttons.containsKey(53), "the close crystal belongs on the bottom rail")
+        assertTrue(page.buttons.containsKey(CLOSE_CRYSTAL), "the always-visible close must be there")
     }
 
     @Test fun `the space between timer actions is empty, not decorated`() {
-        // The frame used to run a row of glass separators between the actions, and a row of amethyst
-        // fragments above them. A player could not tell those from the buttons, so the decoration is
-        // gone: a cell that does nothing is **empty**, and only the frame's edge is glass.
+        // A cell that does nothing is white glass, never a dead item with an empty tooltip.
         mainMenu()
         val page = screens.page!!
-        listOf(19, 22, 24, 28, 31).forEach { slot ->
-            assertNull(page.buttons[slot], "the cell at $slot does nothing and must not pretend otherwise")
+        listOf(16, 25, 32, 33, 34).forEach { slot ->
+            val cell = page.buttons.getValue(slot)
+            assertEquals(Material.WHITE_STAINED_GLASS_PANE, cell.item.type, "the cell at $slot is filler")
+            assertEquals("", cell.action)
         }
-        // The frame itself is glass, and says so by being glass and nothing else.
-        assertEquals(Material.PURPLE_STAINED_GLASS_PANE, page.buttons[1]?.item?.type)
+        assertEquals(Material.WHITE_STAINED_GLASS_PANE, page.buttons[1]?.item?.type)
     }
 
     @Test fun `the colonnade needs no database read to appear`() {
@@ -465,7 +463,7 @@ class PomodoroIntegrationTest {
         mainMenu()
         val before = screens.opens
         val refreshesBefore = screens.refreshes
-        click(38)
+        click(30)
         pump { sawText("关闭进度条") }
 
         assertEquals(refreshesBefore + 1, screens.refreshes, "the menu must be repainted in place")
@@ -473,16 +471,16 @@ class PomodoroIntegrationTest {
         // The repainted page is the colonnade, and it now shows the other state.
         assertEquals("番茄钟", screens.page!!.title)
         assertTrue(
-            textOf(38).contains("进度条：关"),
-            "the switch must show its current state, was: ${textOf(38)}",
+            textOf(30).contains("进度条：关"),
+            "the switch must show its current state, was: ${textOf(30)}",
         )
     }
 
     @Test fun `toggling the title crystal repaints it too`() {
         mainMenu()
-        click(40)
+        click(31)
         pump { sawText("关闭屏幕标题") }
-        assertTrue(textOf(40).contains("屏幕标题：关"), "was: ${textOf(40)}")
+        assertTrue(textOf(31).contains("屏幕标题：关"), "was: ${textOf(31)}")
     }
 
     @Test fun `a phase change repaints the colonnade that is showing it`() {
@@ -503,11 +501,7 @@ class PomodoroIntegrationTest {
     // ── navigation must be findable, and never the scenery ───────────────────────────────────
 
     /**
-     * The bottom row is the original glass rail, and **every cell on it leads back**.
-     *
-     * This replaced a row of separate door/barrier ornaments. A player looking for the way out saw a row
-     * of glass panes with no tooltips and could not tell which were clickable — so the row is now one
-     * wide affordance, and it says so on every cell.
+     * The dark frame goes back, and the pink panes close the menu.
      */
     @Test fun `each timer page uses the same slots for navigation`() {
         val pages = mutableListOf<FakeUI.Page>()
@@ -518,20 +512,17 @@ class PomodoroIntegrationTest {
         pages += screens.page!!
 
         pages.forEach { page ->
-            // The confirmation page answers the question instead of offering a way up: its left cell is
-            // "no" and its corner is "yes", and both are the same two cells every other page uses for
-            // going back and closing.
             val asking = page.title == "确认删除"
-            assertEquals(if (asking) "@cancel" else "@back", page.buttons[45]?.action)
-            assertEquals(if (asking) "@confirm" else "@close", page.buttons[53]?.action)
-            assertEquals("@main-menu", page.buttons[50]?.action)
-            assertEquals(Material.OAK_DOOR, page.buttons[45]?.item?.type)
+            assertEquals("@back", page.buttons[BACK_CRYSTAL]?.action)
+            assertEquals("@close", page.buttons[CLOSE_CRYSTAL]?.action)
+            if (asking) {
+                assertEquals("@cancel", page.buttons[CONFIRM_NO]?.action)
+                assertEquals("@confirm", page.buttons[CONFIRM_YES]?.action)
+            }
         }
     }
 
-    @Test fun `the frame carries no navigation action`() {
-        // The base used to be a block of deepslate with no name and no action. It is glass now, and it is
-        // only the frame: nothing on it pretends to be a button.
+    @Test fun `the frame is glass and carries no tooltip`() {
         val pages = mutableListOf<FakeUI.Page>()
         mainMenu(); pages += screens.page!!
         command("presets"); pump { screens.page?.title?.startsWith("我的预设") == true }; pages += screens.page!!
@@ -541,11 +532,18 @@ class PomodoroIntegrationTest {
             listOf(1, 2, 44).forEach { slot ->
                 val cell = page.buttons.getValue(slot)
                 assertTrue(
-                    cell.item.type in setOf(Material.PURPLE_STAINED_GLASS_PANE, Material.MAGENTA_STAINED_GLASS_PANE),
+                    cell.item.type in setOf(
+                        Material.WHITE_STAINED_GLASS_PANE,
+                        Material.PINK_STAINED_GLASS_PANE,
+                        Material.GRAY_STAINED_GLASS_PANE,
+                    ),
                     "the frame at $slot is glass, was ${cell.item.type}",
                 )
-                assertEquals("", cell.action)
                 assertTrue(loreOf(cell.item).isEmpty())
+                assertTrue(cell.item.itemMeta?.isHideTooltip == true, "glass must not show a tooltip")
+            }
+            listOf(3, 17, 44).forEach { slot ->
+                assertEquals("@back", page.buttons.getValue(slot).action, "dark glass at $slot goes back")
             }
         }
     }
@@ -567,10 +565,10 @@ class PomodoroIntegrationTest {
 
     @Test fun `the root screen's glass goes back to the main menu`() {
         mainMenu()
-        // Glass means "back" on every screen; on the root the way back is the plugin's main menu. It used to
-        // close the window, which made the same material mean two different things depending on the page.
-        assertEquals(Material.OAK_DOOR, screens.page!!.buttons.getValue(BACK_CRYSTAL)!!.item.type)
-        assertTrue(textOf(BACK_CRYSTAL).contains("返回"), "expected the way back, was: ${textOf(BACK_CRYSTAL)}")
+        // Glass means "back" on every screen; on the root the way back is the plugin's main menu.
+        assertEquals(Material.GRAY_STAINED_GLASS_PANE, screens.page!!.buttons.getValue(BACK_CRYSTAL)!!.item.type)
+        assertEquals("@back", screens.page!!.buttons.getValue(BACK_CRYSTAL)!!.action)
+        assertTrue(screens.page!!.buttons.getValue(BACK_CRYSTAL)!!.item.itemMeta?.isHideTooltip == true)
     }
 
     @Test fun `the gallery shows the page position at the bottom right`() {
@@ -588,10 +586,7 @@ class PomodoroIntegrationTest {
         // The bundle writes these lines with `§` codes. Building an item name with `Component.text`
         // printed them literally, so a lore line read "§7回到上一层" on screen.
         val lore = loreOf(screens.page!!.buttons.getValue(BACK_CRYSTAL)!!.item)
-        assertTrue(lore.isNotEmpty())
-        lore.forEach { line ->
-            assertFalse(line.contains('§'), "a raw colour code reached the tooltip: $line")
-        }
+        assertTrue(lore.isEmpty(), "the glass back affordance has no tooltip")
         mainActions.forEach { slot ->
             loreOf(screens.page!!.buttons.getValue(slot).item).forEach { line ->
                 assertFalse(line.contains('§'), "a raw colour code reached the tooltip: $line")
@@ -601,10 +596,10 @@ class PomodoroIntegrationTest {
 
     @Test fun `no page paints scenery over a function`() {
         val scenery = setOf(Material.GRAY_STAINED_GLASS_PANE, Material.PURPLE_STAINED_GLASS_PANE,
-            Material.MAGENTA_STAINED_GLASS_PANE, Material.AMETHYST_SHARD)
+            Material.PINK_STAINED_GLASS_PANE, Material.WHITE_STAINED_GLASS_PANE, Material.AMETHYST_SHARD)
 
         mainMenu()
-        // The colonnade's seven functions live on the first content row.
+        // The colonnade's functions live in the 5×4 feature area.
         mainActions.forEach { slot ->
             assertFalse(
                 screens.page!!.buttons.getValue(slot).item.type in scenery,
@@ -620,7 +615,7 @@ class PomodoroIntegrationTest {
         )
 
         openCreator()
-        (10..16).forEach { slot ->
+        (12..16).forEach { slot ->
             assertFalse(
                 screens.page!!.buttons.getValue(slot).item.type in scenery,
                 "the editor field pillar at $slot was painted over",
@@ -638,22 +633,21 @@ class PomodoroIntegrationTest {
         }
     }
 
-    @Test fun `both rails are the same glass`() {
-        mainMenu()
-        // Reverted from a stone plinth on request: the glass rail reads better, and it does not need to
-        // look inert because the page dresses it as the way back.
-        assertEquals(Material.PURPLE_STAINED_GLASS_PANE, MenuChrome.frame(6)[46]!!.type)
-        assertEquals(MenuChrome.frame(6)[1]!!.type, MenuChrome.frame(6)[46]!!.type)
+    @Test fun `the frame is dark glass and the interior is white`() {
+        assertEquals(Material.GRAY_STAINED_GLASS_PANE, MenuChrome.frame(6)[17]!!.type)
+        assertEquals(Material.WHITE_STAINED_GLASS_PANE, MenuChrome.frame(6)[1]!!.type)
+        assertEquals(Material.WHITE_STAINED_GLASS_PANE, MenuChrome.frame(6)[12]!!.type)
     }
 
     @Test fun `an unused cell of a list is a quiet socket`() {
-        // A hole reads as broken and a button reads as an entry. A nameless grey pane reads as "there is
+        // A hole reads as broken and a button reads as an entry. A nameless white pane reads as "there is
         // room for one here", which is what an empty cell of a list is.
         command("presets")
         pump { screens.page?.title?.startsWith("我的预设") == true }
-        val cell = screens.page!!.buttons.getValue(GALLERY_FIRST + 2)
-        assertEquals(Material.GRAY_STAINED_GLASS_PANE, cell.item.type)
+        val cell = screens.page!!.buttons.getValue(GALLERY_THIRD)
+        assertEquals(Material.WHITE_STAINED_GLASS_PANE, cell.item.type)
         assertEquals("", cell.action)
+        assertTrue(cell.item.itemMeta?.isHideTooltip == true)
     }
 
     private fun textOf(slot: Int): String =
@@ -738,7 +732,7 @@ class PomodoroIntegrationTest {
         click(WORK_HEAD, right = true)                   // 120s back to 60s
         click(SAVE_CRYSTAL)
         pump { screens.page?.title?.startsWith("我的预设") == true }
-        assertFalse(hasPresetAt(GALLERY_SECOND + 1), "editing must not add a preset")
+        assertFalse(hasPresetAt(GALLERY_THIRD), "editing must not add a preset")
 
         click(GALLERY_SECOND)
         pump { state() == SessionState.WORK }
@@ -786,7 +780,7 @@ class PomodoroIntegrationTest {
         click(BACK_CRYSTAL)
         pump { screens.page?.title?.startsWith("我的预设") == true }
         assertTrue(hasPresetAt(GALLERY_SECOND), "the original stays")
-        assertTrue(hasPresetAt(GALLERY_SECOND + 1), "and the copy is added")
+        assertTrue(hasPresetAt(GALLERY_THIRD), "and the copy is added")
     }
 
     @Test fun `deleting a custom preset asks first and then removes it`() {

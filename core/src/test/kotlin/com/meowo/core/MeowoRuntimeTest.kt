@@ -1050,7 +1050,7 @@ class MeowoRuntimeTest {
             server.scheduler.performTicks(65); settle()
             val first=world.spawnedParticles
             assertTrue(first.isNotEmpty())
-            val palette=com.meowo.teleport.BiomePalette.forBiome("desert")
+            val palette=com.meowo.platform.BiomePalette.forBiome("desert")
             assertEquals(setOf(org.bukkit.Color.fromRGB(palette.primary),org.bukkit.Color.fromRGB(palette.highlight)),
                 first.map { (it.data() as org.bukkit.Particle.DustOptions).color }.toSet())
             assertTrue(first.all { kotlin.math.abs(it.x()-10.5)<1 && kotlin.math.abs(it.z()-10.5)<1 && it.y() in 5.04..5.07 })

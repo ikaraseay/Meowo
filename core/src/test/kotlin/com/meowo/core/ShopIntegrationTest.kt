@@ -88,21 +88,19 @@ class ShopIntegrationTest {
     /**
      * The content slot an ore's cell was drawn into, so a click does not depend on list order.
      *
-     * The first page's content slots are `ui.yml`'s `content-slots`, three rows of seven starting
-     * at 10; every ore in the shipped table fits inside them, so no paging is involved here.
+     * The first page's content slots are `ui.yml`'s `content-slots`, four rows of five starting
+     * at 12; every ore in the shipped table fits inside them, so no paging is involved here.
      */
     /** The two cells of the plugin's one confirmation page. */
     private companion object {
-        const val CONFIRM_YES = 53
-        const val CONFIRM_NO = 45
+        const val CONFIRM_YES = 43
+        const val CONFIRM_NO = 11
     }
 
     private fun slotOf(action: String): Int {
         val index = ui.elements.indexOfFirst { it.action == action }
         assertTrue(index >= 0, "no cell runs '$action': ${ui.elements.map { it.action }}")
-        val row = index / 7
-        assertTrue(row < 3, "the shipped table must fit on one page")
-        return listOf(10, 19, 28)[row] + index % 7
+        return com.meowo.platform.MenuChrome.CONTENT_SLOTS[index]
     }
 
     @Test fun `the main menu offers the shop and it opens the price list`() {
@@ -110,10 +108,9 @@ class ShopIntegrationTest {
         selling(player)
         server.dispatchCommand(player, "menu")
         server.scheduler.performTicks(1)
-        ui.click(18)
-        val button = requireNotNull(ui.page!!.buttons[23]) { "the main menu has no cell at 23" }
+        val button = requireNotNull(ui.page!!.buttons[32]) { "the main menu has no shop shortcut" }
         assertEquals("meowo sell gui", button.action)
-        ui.click(23)
+        ui.click(32)
         assertEquals("shop", ui.lastScreen)
         assertEquals(17, ui.elements.size, "one cell per ore the table prices")
         assertTrue(ui.page!!.title.contains("喵达"), "and it says whose shop it is: ${ui.page!!.title}")

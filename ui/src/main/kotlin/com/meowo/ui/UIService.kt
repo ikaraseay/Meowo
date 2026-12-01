@@ -38,7 +38,7 @@ import org.bukkit.event.player.PlayerQuitEvent
 class UIService(
     private val host: PlatformHost,
     private val layout: UILayout,
-    private val renderer: UIRenderer = UIRenderer(host.messages, host.plugin, host.commands::isVisible),
+    private val renderer: UIRenderer = UIRenderer(host.messages, host.plugin, host.commands::isVisible, layout),
 ) : UIAPI, AutoCloseable, Listener {
 
     /**
@@ -60,6 +60,7 @@ class UIService(
         // A player who leaves takes their session with them: the renderer and the way back are both keyed
         // by player, and neither may outlive the player it describes.
         Bukkit.getPluginManager().registerEvents(this, host.plugin)
+        Bukkit.getPluginManager().registerEvents(renderer, host.plugin)
     }
 
     override fun open(
@@ -72,6 +73,7 @@ class UIService(
     ) {
         val def = layout.require(screen)
         onPlayer(viewer) { player ->
+            if (renderer.openScreen(viewer) == null) navigation.clear(viewer)
             navigation.push(viewer, UINavigation.Frame(screen, emptyList(), overrides, bindings, values, title, 0))
             renderer.open(
                 player, def,
@@ -97,6 +99,7 @@ class UIService(
         require(def.isList) { "screen '$screen' has no content-slots, so it cannot take a list; see ui.yml" }
         onPlayer(viewer) { player ->
             val start = pages.resume(viewer, screen, page)
+            if (renderer.openScreen(viewer) == null) navigation.clear(viewer)
             navigation.push(viewer, UINavigation.Frame(screen, elements, overrides, bindings, values, null, start))
             renderer.open(
                 player, def,
@@ -105,17 +108,21 @@ class UIService(
                 page = start,
                 overrides = overrides,
                 bindings = withBack(viewer, bindings),
-                onPage = { who, changed -> pages.remember(who.uniqueId, screen, changed) },
+                onPage = { who, changed -> rememberPage(who, screen, changed) },
                 values = values,
             )
         }
     }
 
+    override fun openBackpack(viewer: java.util.UUID, screen: String, overrides: Map<Int, UIAPI.UIElement>): Boolean =
+        renderer.openBackpack(viewer, layout.require(screen), overrides)
+
     override fun refresh(viewer: java.util.UUID, screen: String, overrides: Map<Int, UIAPI.UIElement>) {
-        // A repaint of a window that is not showing this screen is a no-op rather than an error: the player
-        // may have walked away from it while a timer was still ticking.
-        if (renderer.openScreen(viewer) != screen) return
-        host.mainThread({ Bukkit.getPlayer(viewer)?.isOnline == true }) { renderer.refresh(viewer, overrides) }
+        if (!renderer.isShowing(viewer, screen)) return
+        host.mainThread({ renderer.isShowing(viewer, screen) && Bukkit.getPlayer(viewer)?.isOnline == true }) {
+            renderer.refresh(viewer, screen, overrides)
+            navigation.rememberOverrides(viewer, screen, overrides)
+        }
     }
 
     override fun confirm(
@@ -149,6 +156,7 @@ class UIService(
         pages.clear()
         navigation.clear()
         renderer.forgetAll()
+        HandlerList.unregisterAll(renderer)
         HandlerList.unregisterAll(this)
     }
 
@@ -187,6 +195,7 @@ class UIService(
                     page = frame.page,
                     overrides = frame.overrides,
                     bindings = withBack(viewer, frame.bindings),
+                    onPage = { who, changed -> rememberPage(who, frame.screen, changed) },
                     values = frame.values,
                     titleOverride = frame.title,
                 )
@@ -200,6 +209,11 @@ class UIService(
                 )
             }
         }
+    }
+
+    private fun rememberPage(player: Player, screen: String, page: Int) {
+        pages.remember(player.uniqueId, screen, page)
+        navigation.rememberPage(player.uniqueId, page)
     }
 
     private fun onPlayer(viewer: java.util.UUID, action: (Player) -> Unit) {

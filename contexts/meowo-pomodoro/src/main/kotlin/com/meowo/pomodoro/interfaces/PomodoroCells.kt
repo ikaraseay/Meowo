@@ -23,14 +23,30 @@ import org.bukkit.entity.Player
  */
 class PomodoroCells(private val messages: Messages) {
 
-    /** The session's own readout: what is running, or that nothing is. */
-    fun status(session: PomodoroSession?): UIAPI.UIElement {
+    /**
+     * The session's own readout: what is running, or that nothing is.
+     *
+     * The readout is **live**: it carries the clock, so the cell is rebuilt every second and the
+     * player sees the timer move rather than a frozen picture. The name is the short line — the time
+     * and the phase — and the detail sits under it, so the cell reads at a glance and explains itself
+     * on hover.
+     */
+    fun status(player: Player, session: PomodoroSession?): UIAPI.UIElement {
         if (session == null || !session.isActive) {
             return element("PAPER", "pomodoro-status-idle", listOf("pomodoro-status-idle-lore"))
         }
+        val state = text(player, session.state.messageKey)
+        val time = session.timeLabel()
         return element(
-            "PAPER", "pomodoro-status-name",
-            listOf("pomodoro-status-running", "pomodoro-status-hint"),
+            "PAPER",
+            text(player, "pomodoro-status-live", time, state),
+            listOf(
+                text(
+                    player, "pomodoro-status-running",
+                    session.preset.name, state, time, session.workSession, session.preset.sessions,
+                ),
+                "pomodoro-status-hint",
+            ),
         )
     }
 

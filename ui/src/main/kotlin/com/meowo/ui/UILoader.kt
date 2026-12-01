@@ -1,5 +1,6 @@
 package com.meowo.ui
 
+import com.meowo.platform.MenuChrome
 import org.bukkit.configuration.ConfigurationSection
 import org.bukkit.configuration.file.YamlConfiguration
 import java.io.File
@@ -68,7 +69,7 @@ object UILoader {
                     }
                 }
             } ?: invalid("screen '$id' has no definition")
-            parseScreen(id, section, defaultRows)
+            parseScreen(id, section, defaultRows, shippedScreen?.getIntegerList("control-slots").orEmpty())
         }
         require(screens.isNotEmpty()) { "ui.yml defines no screens" }
         return UILayout(screens, defaultRows, warnings)
@@ -84,7 +85,7 @@ object UILoader {
      */
     private fun invalid(message: String): Nothing = throw IllegalArgumentException(message)
 
-    private fun parseScreen(id: String, section: ConfigurationSection, defaultRows: Int): UIScreen {
+    private fun parseScreen(id: String, section: ConfigurationSection, defaultRows: Int, shippedControls: List<Int>): UIScreen {
         val rows = section.getInt("rows", defaultRows)
         require(rows in ROW_RANGE) { "screen '$id': rows must be in $ROW_RANGE, got $rows" }
         val limit = rows * 9
@@ -118,10 +119,18 @@ object UILoader {
                     permission = entry.getString("permission") ?: "",
                     color = if (entry.isSet("color")) entry.getInt("color") else null,
                     requiresRoute = entry.getString("requires-route"),
+                    favorite = entry.getString("favorite"),
                 )
             }
         }
 
+        val centered = section.getBoolean("centered") && rows == ROW_RANGE.last
+        val controlSlots = if (section.isSet("control-slots")) {
+            section.getIntegerList("control-slots").also { slots ->
+                require(slots.all(buttons::containsKey)) { "screen '$id': control-slots must reference declared buttons" }
+                require(slots.size == slots.distinct().size) { "screen '$id': control-slots must not repeat a cell" }
+            }
+        } else shippedControls.filter(buttons::containsKey)
         val contentSlots = section.getIntegerList("content-slots")
         contentSlots.forEach { slot ->
             require(slot in 0 until limit) {
@@ -142,8 +151,21 @@ object UILoader {
             "screen '$id': landmark-slot $landmarkSlot does not fit a $rows-row menu (slots 0..${limit - 1})"
         }
         val statusSlot = section.getInt("status-slot", DEFAULT_STATUS_SLOT)
-        require(statusSlot in 0 until limit) {
-            "screen '$id': status-slot $statusSlot does not fit a $rows-row menu (slots 0..${limit - 1})"
+        if (centered) {
+            require(statusSlot in 0 until limit) {
+                "screen '$id': status-slot $statusSlot does not fit a $rows-row menu (slots 0..${limit - 1})"
+            }
+        }
+        if (centered) {
+            val paged = contentSlots.isNotEmpty()
+            // The readout is not a function key: it has its own cell on the axis, and it is not part
+            // of the pairing the function keys are drawn in.
+            require(MenuChrome.controlSlots(controlSlots.size, paged).size == controlSlots.size) {
+                "screen '$id': ${controlSlots.size} function keys do not fit the gray frame"
+            }
+            require(controlSlots.none { it == statusSlot }) {
+                "screen '$id': slot $statusSlot is the readout and cannot also be a function key"
+            }
         }
 
         return UIScreen(
@@ -161,6 +183,8 @@ object UILoader {
             landmarkSlot = landmarkSlot,
             statusSlot = statusSlot,
             atlasColor = if (section.isSet("atlas-color")) section.getInt("atlas-color") else null,
+            centered = centered,
+            controlSlots = controlSlots,
         )
     }
 }

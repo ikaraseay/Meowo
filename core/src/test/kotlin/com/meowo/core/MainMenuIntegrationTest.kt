@@ -44,15 +44,15 @@ class MainMenuIntegrationTest {
         try { runtime.close() } finally { MockBukkit.unmock() }
     }
 
-    @Test fun `navigation swaps content and keeps mailbox settings share and close fixed`() {
+    @Test fun `navigation swaps content and keeps the pink divider exit fixed`() {
         val viewer = server.addPlayer("Viewer")
         server.dispatchCommand(viewer, "meowo menu")
         assertEquals(Material.WHITE_BED, ui.page!!.buttons[21]?.item?.type)
-        assertEquals(Material.AMETHYST_SHARD, ui.page!!.buttons[4]?.item?.type)
+        assertEquals(Material.MAP, ui.page!!.buttons[9]?.item?.type)
         assertEquals(Material.CLOCK, ui.page!!.buttons[23]?.item?.type)
-        // The cell between two shortcuts is empty: the map does not fill the space between functions with
-        // decoration, because a decorated cell reads as a button.
-        assertNull(ui.page!!.buttons[22])
+        // Empty feature cells are white glass, not holes and not buttons.
+        assertEquals(Material.WHITE_STAINED_GLASS_PANE, ui.page!!.buttons[22]?.item?.type)
+        assertEquals("", ui.page!!.buttons[22]?.action)
         assertEquals("meowo eco daily", ui.page!!.buttons[34]?.action)
         ui.click(27)
         assertEquals("menu-help", ui.lastScreen)
@@ -61,11 +61,9 @@ class MainMenuIntegrationTest {
             listOf(Material.WRITABLE_BOOK, Material.CHEST, Material.SHIELD, Material.SPYGLASS, Material.EMERALD, Material.LANTERN),
             listOf(21, 23, 25, 30, 32, 34).map { ui.page!!.buttons[it]?.item?.type },
         )
-        assertEquals(Material.PAPER, ui.page!!.buttons[51]?.item?.type)
-        assertEquals(Material.COMPARATOR, ui.page!!.buttons[52]?.item?.type)
-        assertEquals(Material.ENDER_EYE, ui.page!!.buttons[49]?.item?.type)
-        assertEquals(Material.BARRIER, ui.page!!.buttons[53]?.item?.type)
-        assertEquals("meowo menu settings", ui.page!!.buttons[52]?.action)
+        assertEquals(Material.WHITE_STAINED_GLASS_PANE, ui.page!!.buttons[10]?.item?.type)
+        assertEquals(Material.WHITE_STAINED_GLASS_PANE, ui.page!!.buttons[36]?.item?.type)
+        assertEquals("@close", ui.page!!.buttons[47]?.action)
     }
 
     @Test fun `sharing sends a localized link to this page and respects cooldown and mute`() {
@@ -74,7 +72,7 @@ class MainMenuIntegrationTest {
         reader.setLocale(Locale.SIMPLIFIED_CHINESE)
         while (reader.nextMessage() != null) { }
         server.dispatchCommand(sender, "meowo menu help")
-        ui.click(49)
+        server.dispatchCommand(sender, "meowo menu share help")
 
         val line = requireNotNull(reader.nextComponentMessage())
         assertTrue(plain.serialize(line).contains("Meoff 分享了 帮助与规章 [打开来看]"))
@@ -98,12 +96,15 @@ class MainMenuIntegrationTest {
         val customName = Component.text("Nickname")
         viewer.playerListName(customName)
         server.dispatchCommand(viewer, "meowo menu settings")
+        assertEquals(Material.PURPLE_DYE, ui.page!!.buttons[21]!!.item.type)
         ui.click(21)
         assertEquals(" ☆ Nickname", plain.serialize(viewer.playerListName()))
         assertEquals(TextColor.color(0x67B7FF), viewer.playerListName().children().first().color())
         assertEquals(PlayerGender.MALE, gender().genderOf(viewer.uniqueId))
-        assertTrue(ui.page!!.buttons[21]!!.item.itemMeta!!.lore()!!.any { plain.serialize(it).contains("Selected") })
-        ui.click(23)
+        assertEquals(Material.LIGHT_BLUE_DYE, ui.page!!.buttons[21]!!.item.type)
+        assertTrue(ui.page!!.buttons[21]!!.item.itemMeta!!.lore()!!.any { plain.serialize(it).contains("Click to toggle") })
+        assertEquals(Material.WHITE_STAINED_GLASS_PANE, ui.page!!.buttons[23]!!.item.type)
+        ui.click(21)
         assertEquals(TextColor.color(0xFF91C6), viewer.playerListName().children().first().color())
         assertEquals(PlayerGender.FEMALE, gender().genderOf(viewer.uniqueId))
 
@@ -113,7 +114,7 @@ class MainMenuIntegrationTest {
         assertEquals(" ☆ Nickname", plain.serialize(viewer.playerListName()))
         assertEquals(TextColor.color(0xFF91C6), viewer.playerListName().children().first().color())
         server.dispatchCommand(viewer, "meowo menu settings")
-        ui.click(25)
+        ui.click(21)
         assertEquals(" ☆ Nickname", plain.serialize(viewer.playerListName()))
         assertEquals(TextColor.color(0xC9ADF5), viewer.playerListName().children().first().color())
         assertEquals(PlayerGender.NONE, gender().genderOf(viewer.uniqueId))

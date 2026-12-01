@@ -9,7 +9,6 @@ import org.bukkit.entity.Phantom
 import org.bukkit.plugin.java.JavaPlugin
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -75,9 +74,8 @@ class AvatarIntegrationTest {
 
     private fun phantoms(): List<Phantom> = server.worlds.flatMap { it.entities }.filterIsInstance<Phantom>()
 
-    /** The settings cell of the map's footer. */
+    /** The always-visible settings cell. */
     private companion object {
-        const val SETTINGS_CELL = 52
     }
 
     @Test fun `the avatar context is on by default and both of its routes exist`() {
@@ -159,8 +157,10 @@ class AvatarIntegrationTest {
         server.dispatchCommand(player, "meowo menu settings")
         server.scheduler.performTicks(1)
         val page = requireNotNull(ui.page) { "the menu must be opened through the UI service" }
-        assertNull(page.buttons[30], "the phantom cell must not be drawn when the feature is off")
-        assertNull(page.buttons[32], "the size cell must not be drawn when the feature is off")
+        assertEquals(Material.WHITE_STAINED_GLASS_PANE, page.buttons[30]?.item?.type, "the phantom cell falls back to white glass")
+        assertEquals(Material.WHITE_STAINED_GLASS_PANE, page.buttons[32]?.item?.type, "the size cell falls back to white glass")
+        assertEquals("", page.buttons[30]?.action)
+        assertEquals("", page.buttons[32]?.action)
     }
 
     @Test fun `avatar controls are grouped under personal settings`() {
@@ -169,13 +169,12 @@ class AvatarIntegrationTest {
         server.scheduler.performTicks(1)
         assertTrue(ui.page!!.buttons.values.none { it.item.type == Material.PHANTOM_MEMBRANE })
         assertTrue(ui.page!!.buttons.values.none { it.item.type == Material.SLIME_BLOCK })
-        ui.click(SETTINGS_CELL)
+        server.dispatchCommand(player, "meowo menu settings")
         val page = requireNotNull(ui.page)
         assertEquals(Material.PHANTOM_MEMBRANE, page.buttons[30]!!.item.type, "the phantom cell")
         assertEquals(Material.SLIME_BLOCK, page.buttons[32]!!.item.type, "the size cell")
-        // The cell next to them is empty: the map does not fill the space between functions with
-        // decoration, because a decorated cell reads as a button.
-        assertNull(page.buttons[31])
-        assertNull(page.buttons[10])
+        // Empty feature cells are white glass, not a hole and not a button.
+        assertEquals(Material.WHITE_STAINED_GLASS_PANE, page.buttons[31]!!.item.type)
+        assertEquals("", page.buttons[31]!!.action)
     }
 }

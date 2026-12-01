@@ -26,13 +26,13 @@ import java.util.UUID
  * layout that had to be kept in step by hand, and did not stay in step.
  *
  * The production renderer needs a real server (TabooLib), so a test cannot use it — but it still has to know
- * what a screen would look like, because the questions worth asking are things like "is the exit named" and
+ * what a screen would look like, because the questions worth asking are things like "does empty glass go back" and
  * "does the start pillar say *resume* while the timer is held".
  *
  * So this draws from the **shipped `ui.yml`**, the same file the renderer reads, plus the overrides and
  * elements the context supplies. That is the important difference from the mirror it replaces: the layout is
  * never restated here, so it cannot drift from the config — a screen that moves a cell moves it for both.
- * The drawing order matches the renderer's (chrome, rail, pillars, buttons) for the same reason.
+ * The drawing order matches the renderer's (chrome, then buttons) for the same reason.
  *
  * Clicks are dispatched the way the renderer dispatches them: a `@`-action through the bindings, anything
  * else as a command, with `{index}`/`{name}` filled from the element that was clicked.
@@ -106,7 +106,7 @@ class FakeUI(private val messages: Messages) : UIAPI {
         this.elements = elements
         this.titleOverride = null
         this.values = values
-        draw(screen, page)
+        draw(screen, page.coerceAtLeast(0))
     }
 
     override fun refresh(viewer: UUID, screen: String, overrides: Map<Int, UIAPI.UIElement>) {
@@ -206,16 +206,6 @@ class FakeUI(private val messages: Messages) : UIAPI {
             MenuChrome.frame(screen.rows).forEach { (slot, chrome) -> cells[slot] = Cell(chrome, "", null, null) }
         }
 
-        if (screen.chrome && screen.layout != ScreenLayout.ATLAS && screen.rows == MenuChrome.ROW_RANGE.last) {
-            MenuChrome.PLINTH_SLOTS.filter { screen.button(it) == null }.forEach { slot ->
-                cells[slot] = Cell(plinth(screen, viewer), "@main-menu", null, null)
-            }
-            MenuChrome.RAIL_GLASS_SLOTS.filter { screen.button(it) == null }.forEach { slot ->
-                cells[slot] = Cell(rail(screen, viewer), "@back", null, null)
-            }
-        }
-
-        if (screen.chrome) screen.contentSlots.forEach { slot -> cells[slot] = Cell(MenuChrome.socket(), "", null, null) }
         if (screen.isList) {
             val perPage = screen.contentSlots.size
             elements.drop(pageNumber * perPage).take(perPage).forEachIndexed { offset, element ->
@@ -252,6 +242,15 @@ class FakeUI(private val messages: Messages) : UIAPI {
         // A cell the context supplies that the config did not declare: content only, no click.
         overrides.filterKeys { screen.button(it) == null && it !in screen.contentSlots }.forEach { (slot, element) ->
             cells[slot] = Cell(item(element, viewer), "", null, null)
+        }
+
+        if (screen.chrome && screen.rows == MenuChrome.ROW_RANGE.last) {
+            MenuChrome.BACK_CANDIDATES.filter { screen.button(it) == null && it !in overrides }.forEach { slot ->
+                cells[slot]?.let { cell -> cells[slot] = Cell(cell.item, "@back", cell.right, cell.shift) }
+            }
+            MenuChrome.CLOSE_SLOTS.filter { screen.button(it) == null && it !in overrides }.forEach { slot ->
+                cells[slot]?.let { cell -> cells[slot] = Cell(cell.item, "@close", cell.right, cell.shift) }
+            }
         }
 
         // A list's title carries its page numbers, exactly as the renderer passes them. Only a list has
@@ -291,16 +290,6 @@ class FakeUI(private val messages: Messages) : UIAPI {
             )
         }
     }
-
-    private fun plinth(screen: UIScreen, viewer: Player?) = MenuChrome.plinthTile(
-        UIText.resolve(screen.plinthName.ifBlank { "menu-item-main-menu" }, NamedTextColor.GRAY) { messages.component(viewer, it) },
-        listOf(UIText.resolve(screen.plinthLore.ifBlank { "menu-item-main-menu-lore" }, NamedTextColor.GRAY) { messages.component(viewer, it) }),
-    )
-
-    private fun rail(screen: UIScreen, viewer: Player?) = MenuChrome.railTile(
-        UIText.resolve(screen.railName.ifBlank { "menu-item-back-up" }, NamedTextColor.GRAY) { messages.component(viewer, it) },
-        listOf(UIText.resolve(screen.railLore.ifBlank { "menu-item-back-up-lore" }, NamedTextColor.GRAY) { messages.component(viewer, it) }),
-    )
 
     private companion object {
         const val CONFIRM = "confirm"

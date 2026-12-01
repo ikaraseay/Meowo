@@ -1,97 +1,82 @@
 defaults:
   rows: 6
 
-# ── The map ─────────────────────────────────────────────────────────────────────
-#
-# Every screen is the same shape:
-#
-#   row 0        the title row: the map's own landmark in the middle, and whatever
-#                the page does best on the right
-#   column 0     the four sections of the map, top to bottom — the main title column
-#   rows 1..4    the content: shortcuts on a category page, entries on a list page
-#   row 5        the footer: the same ways out on every screen
-#
-# The **decoration is not in this file**. The UI module draws the frame in glass,
-# so every cell named here is a cell that *does* something: a glass cell the player
-# cannot click is structure, and a cell with an item in it is a function.
+nav-overview: &nav-overview
+  { icon: MAP, name: menu-section-overview, lore: [menu-section-overview-lore, menu-nav-open], action: "meowo menu overview", permission: meowo.menu, requires-route: menu, color: 0xD6B0FF }
+nav-explore: &nav-explore
+  { icon: COMPASS, name: menu-section-explore, lore: [menu-section-explore-lore, menu-nav-open], action: "meowo menu explore", permission: meowo.menu, requires-route: menu, color: 0x9EE3DA }
+nav-help: &nav-help
+  { icon: BOOKSHELF, name: menu-section-help, lore: [menu-section-help-lore, menu-nav-open], action: "meowo menu help", permission: meowo.menu, requires-route: menu, color: 0xF2CB84 }
 
-# The four sections of the map, down the left column, plus the four ways out that
-# every screen shares. Anything a screen adds is added on top of these.
-frame-buttons: &frame
-  0: &overview { icon: AMETHYST_SHARD, name: menu-section-overview, lore: [menu-section-overview-lore, menu-nav-open], action: "meowo menu overview", permission: meowo.menu, requires-route: menu, color: 0xD6B0FF }
-  9: &explore { icon: COMPASS, name: menu-section-explore, lore: [menu-section-explore-lore, menu-nav-open], action: "meowo menu explore", permission: meowo.menu, requires-route: menu, color: 0x9EE3DA }
-  18: &economy { icon: EMERALD, name: menu-section-economy, lore: [menu-section-economy-lore, menu-nav-open], action: "meowo menu economy", permission: meowo.menu, requires-route: menu, color: 0xF2CB84 }
-  27: &help { icon: BOOK, name: menu-section-help, lore: [menu-section-help-lore, menu-nav-open], action: "meowo menu help", permission: meowo.menu, requires-route: menu, color: 0xEDAFB9 }
-  50: { icon: AMETHYST_SHARD, name: menu-item-main-menu, lore: [menu-item-main-menu-lore], action: "@main-menu", requires-route: menu, color: 0xD6B0FF }
-  51: { icon: PAPER, name: menu-item-mail, lore: [menu-item-mail-lore, menu-nav-open], action: "meowo menu mail", permission: meowo.menu, requires-route: mail }
-  52: { icon: COMPARATOR, name: menu-section-settings, lore: [menu-section-settings-lore, menu-nav-open], action: "meowo menu settings", permission: meowo.menu, requires-route: menu, color: 0xEDAFB9 }
-  53: { icon: BARRIER, name: menu-item-close, lore: [menu-item-close-lore], action: "@close" }
+# The navigation spine. It is the one column that is deliberately *not* mirrored: it is a list of
+# sections, read from the top, and it lives outside the panel's axis.
+nav-buttons: &nav
+  9: *nav-overview
+  18: *nav-explore
+  27: *nav-help
 
-# Up one level. A screen that has somewhere to go up to has this; the root does not.
-back-button: &back
-  45: { icon: OAK_DOOR, name: menu-item-back-up, lore: [menu-item-back-up-lore], action: "@back" }
-
-# The page turn buttons and the readout between them.
+# The page arrows. They are a mirror pair under the white area's own edges, and the readout sits
+# between them on the axis.
 paging-buttons: &paging
-  46: { icon: ARROW, name: menu-item-page-prev, lore: [menu-item-prev-page-lore], action: "@page-previous" }
-  47: { icon: PAPER, name: menu-atlas-list-status, action: "@none" }
-  48: { icon: ARROW, name: menu-item-page-next, lore: [menu-atlas-next-page], action: "@page-next" }
+  48: { icon: ARROW, name: menu-item-page-prev, lore: [menu-item-prev-page-lore], action: "@page-previous" }
+  52: { icon: ARROW, name: menu-item-page-next, lore: [menu-atlas-next-page], action: "@page-next" }
 
-# Put this page in the chat bar, so another player can open it from there.
-share-button: &share
-  49: { icon: ENDER_EYE, name: menu-item-share, lore: [menu-item-share-lore], action: "meowo menu share {section}", permission: meowo.chat.use, requires-route: mail }
+# The readout: the page number on a list, a module's own status on a tool screen. It always sits on
+# the panel's axis, so it never makes a page look lopsided.
+readout-button: &readout
+  50: { icon: PAPER, name: menu-atlas-list-status, action: "@none" }
 
-# The list grid: four rows of seven, between the title column and the frame.
-content-grid: &grid [10,11,12,13,14,15,16,19,20,21,22,23,24,25,28,29,30,31,32,33,34,37,38,39,40,41,42,43]
+# The identity order of the white area. The renderer lays the items out symmetrically; this order is
+# only what says *which* item a module may override.
+content-grid: &grid [23,24,33,32,31,22,13,14,15,16,25,34,43,42,41,40,39,30,21,12]
 
 screens:
   menu-overview:
+    centered: true
     title: menu-main-title
     layout: atlas
     atlas-color: 0xD6B0FF
     buttons:
-      <<: [*frame, *share]
-      0: { <<: *overview, lore: [menu-section-overview-lore, menu-nav-current], action: "@none", glint: true }
-      4: { <<: *overview, lore: [menu-section-overview-lore], action: "@none" }
-      21: &homes { icon: WHITE_BED, name: menu-item-homes, lore: [menu-item-homes-lore, menu-nav-open], action: "meowo menu homes 1", permission: meowo.home, requires-route: home, color: 0x9EE3DA }
-      23: &focus { icon: CLOCK, name: menu-item-pomodoro, lore: [menu-item-pomodoro-lore, menu-nav-open], action: "pomodoro gui", permission: meowo.pomodoro, requires-route: pomodoro, color: 0xD6B0FF }
-      25: &wallet { icon: GOLD_NUGGET, name: menu-item-wallet, lore: [menu-item-wallet-lore, menu-atlas-query], action: "meowo eco balance", permission: meowo.economy.balance, requires-route: eco, color: 0xF2CB84 }
-      30: &spawn { icon: LODESTONE, name: menu-item-spawn, lore: [menu-item-spawn-lore, menu-atlas-travel], action: "meowo spawn", permission: meowo.spawn, requires-route: spawn, color: 0x9EE3DA }
-      32: &shop { icon: COPPER_INGOT, name: menu-item-shop, lore: [menu-item-shop-lore, menu-nav-open], action: "meowo sell gui", permission: meowo.shop, requires-route: sell, color: 0xF2CB84 }
-      34: &daily { icon: HONEY_BOTTLE, name: menu-item-daily, lore: [menu-item-daily-lore, menu-atlas-claim], action: "meowo eco daily", permission: meowo.economy.daily, requires-route: eco, color: 0xF2CB84 }
+      <<: *nav
+      9: { <<: *nav-overview, lore: [menu-section-overview-lore, menu-nav-current], action: "@none", glint: true }
+      21: &homes { icon: WHITE_BED, name: menu-item-homes, lore: [menu-item-homes-lore, menu-nav-open], action: "meowo menu homes 1", permission: meowo.home, requires-route: home, color: 0x9EE3DA, favorite: homes }
+      23: &focus { icon: CLOCK, name: menu-item-pomodoro, lore: [menu-item-pomodoro-lore, menu-nav-open], action: "pomodoro gui", permission: meowo.pomodoro, requires-route: pomodoro, color: 0xD6B0FF, favorite: pomodoro }
+      25: &wallet { icon: GOLD_NUGGET, name: menu-item-wallet, lore: [menu-item-wallet-lore, menu-atlas-query], action: "meowo eco balance", permission: meowo.economy.balance, requires-route: eco, color: 0xF2CB84, favorite: wallet }
+      30: &spawn { icon: LODESTONE, name: menu-item-spawn, lore: [menu-item-spawn-lore, menu-atlas-travel], action: "meowo spawn", permission: meowo.spawn, requires-route: spawn, color: 0x9EE3DA, favorite: spawn }
+      32: &shop { icon: COPPER_INGOT, name: menu-item-shop, lore: [menu-item-shop-lore, menu-nav-open], action: "meowo sell gui", permission: meowo.shop, requires-route: sell, color: 0xF2CB84, favorite: shop }
+      34: &daily { icon: HONEY_BOTTLE, name: menu-item-daily, lore: [menu-item-daily-lore, menu-atlas-claim], action: "meowo eco daily", permission: meowo.economy.daily, requires-route: eco, color: 0xF2CB84, favorite: daily }
 
   menu-explore:
+    centered: true
     title: menu-title-explore
     layout: atlas
     atlas-color: 0x9EE3DA
     buttons:
-      <<: [*frame, *back, *share]
-      9: { <<: *explore, lore: [menu-section-explore-lore, menu-nav-current], action: "@none", glint: true }
-      4: { <<: *explore, lore: [menu-section-explore-lore], action: "@none" }
+      <<: *nav
+      18: { <<: *nav-explore, lore: [menu-section-explore-lore, menu-nav-current], action: "@none", glint: true }
       21: { <<: *homes, action: "meowo menu homes 1" }
-      23: *spawn
+      30: *spawn
 
   menu-economy:
+    centered: true
     title: menu-title-economy
     layout: atlas
     atlas-color: 0xF2CB84
     buttons:
-      <<: [*frame, *back, *share]
-      18: { <<: *economy, lore: [menu-section-economy-lore, menu-nav-current], action: "@none", glint: true }
-      4: { <<: *economy, lore: [menu-section-economy-lore], action: "@none" }
+      <<: *nav
       21: *wallet
       23: { <<: *shop, action: "meowo sell gui" }
       25: *daily
 
   menu-help:
+    centered: true
     title: menu-title-help
     layout: atlas
     atlas-color: 0xEDAFB9
     buttons:
-      <<: [*frame, *back, *share]
-      27: { <<: *help, lore: [menu-section-help-lore, menu-nav-current], action: "@none", glint: true }
-      4: { <<: *help, lore: [menu-section-help-lore], action: "@none" }
-      14: { icon: WRITTEN_BOOK, name: menu-item-commands, lore: [menu-item-commands-lore, menu-atlas-query], action: "meowo menu commands", permission: meowo.use, requires-route: help }
+      <<: *nav
+      27: { <<: *nav-help, lore: [menu-section-help-lore, menu-nav-current], action: "@none", glint: true }
+      14: { icon: WRITTEN_BOOK, name: menu-item-commands, lore: [menu-item-commands-lore, menu-atlas-query], action: "meowo menu commands", permission: meowo.use, requires-route: help, favorite: commands }
       21: { icon: WRITABLE_BOOK, name: menu-item-etiquette, lore: [menu-item-etiquette-lore, menu-item-etiquette-examples], action: "@none" }
       23: { icon: CHEST, name: menu-rule-property, lore: [menu-rule-property-lore, menu-rule-property-consent], action: "@none" }
       25: { icon: SHIELD, name: menu-rule-pvp, lore: [menu-rule-pvp-lore, menu-rule-pvp-teleport], action: "@none" }
@@ -100,48 +85,50 @@ screens:
       34: { icon: LANTERN, name: menu-rule-public, lore: [menu-rule-public-lore, menu-rule-public-performance], action: "@none" }
 
   menu-settings:
+    centered: true
     title: menu-title-settings
     layout: atlas
     atlas-color: 0xEDAFB9
     buttons:
-      <<: [*frame, *back, *share]
-      4: { icon: COMPARATOR, name: menu-section-settings, lore: [menu-section-settings-lore], action: "@none" }
-      52: { icon: COMPARATOR, name: menu-section-settings, lore: [menu-section-settings-lore, menu-nav-current], action: "@none", glint: true }
-      21: { icon: LIGHT_BLUE_DYE, name: menu-gender-male, lore: [menu-gender-male-lore, menu-atlas-choose], action: "meowo menu gender male", color: 0x9BD8FA }
-      23: { icon: PINK_DYE, name: menu-gender-female, lore: [menu-gender-female-lore, menu-atlas-choose], action: "meowo menu gender female", color: 0xF5B5D3 }
-      25: { icon: PURPLE_DYE, name: menu-gender-none, lore: [menu-gender-none-lore, menu-atlas-choose], action: "meowo menu gender none", color: 0xC9ADF5 }
+      <<: *nav
+      21: { icon: PURPLE_DYE, name: menu-gender-none, lore: [menu-gender-none-lore, menu-atlas-toggle], action: "meowo menu gender cycle", color: 0xC9ADF5 }
       30: { icon: PHANTOM_MEMBRANE, name: menu-item-phantom, lore: [menu-item-phantom-hint], action: "meowo phantom", permission: meowo.phantom, requires-route: phantom }
       32: { icon: SLIME_BLOCK, name: menu-item-size, lore: [menu-item-size-hint], action: "meowo size up", action-right: "meowo size down", action-shift: "meowo size reset", permission: meowo.size, requires-route: size }
       34: { icon: NAME_TAG, name: menu-item-nickname, lore: [menu-item-nickname-lore, menu-atlas-edit], action: "meowo nickname", permission: meowo.chat.use, requires-route: nickname }
 
   menu-homes:
+    centered: true
+    control-slots: [38]
     title: menu-homes-title
     layout: atlas
     atlas-color: 0x9EE3DA
     content-slots: *grid
     buttons:
-      <<: [*frame, *back, *paging]
-      4: { <<: *homes, lore: [menu-item-homes-lore], action: "@none" }
-      6: { icon: COMPASS, name: menu-item-nav-off, lore: [menu-atlas-nav-off], action: "meowo home nav off" }
+      <<: [*nav, *paging, *readout]
+      18: { <<: *nav-explore, glint: true }
+      38: { icon: COMPASS, name: menu-item-nav-off, lore: [menu-atlas-nav-off], action: "meowo home nav off" }
 
   shop:
+    centered: true
+    control-slots: [38]
     title: shop-title
     layout: atlas
     atlas-color: 0xF2CB84
     content-slots: *grid
     buttons:
-      <<: [*frame, *back, *paging]
-      4: { <<: *shop, lore: [menu-item-shop-lore], action: "@none" }
-      6: { icon: PAPER, name: shop-sell-all, lore: [shop-sell-all-lore], action: "sell" }
-      7: { icon: HOPPER, name: shop-hand, lore: [shop-hand-lore], action: "sell hand" }
+      <<: [*nav, *paging, *readout]
+      38: { icon: PAPER, name: shop-sell-all, lore: [shop-sell-all-lore], action: "sell" }
 
   home-edit:
+    centered: true
+    control-slots: [16, 21, 23, 25, 30, 32, 34, 38, 40, 42]
     title: home-edit-title
     layout: atlas
     atlas-color: 0x9EE3DA
     buttons:
-      <<: [*frame, *back]
-      4: { icon: WHITE_BED, name: menu-item-homes, lore: [menu-item-homes-lore], action: "@none" }
+      <<: *nav
+      18: { <<: *nav-explore, glint: true }
+      13: { icon: WHITE_BED, name: menu-item-homes, lore: [menu-item-homes-lore], action: "@none" }
       16: { icon: RECOVERY_COMPASS, name: home-nav-select, lore: [menu-atlas-nav-start], action: "home gui nav {slot}" }
       21: { icon: ENDER_PEARL, name: home-travel, lore: [menu-atlas-travel], action: "home gui travel {slot}" }
       23: { icon: NAME_TAG, name: home-rename, lore: [home-free, menu-atlas-edit], action: "home gui rename {slot}" }
@@ -154,86 +141,99 @@ screens:
       42: { icon: LAVA_BUCKET, name: home-delete, lore: [home-free, menu-nav-open], action: "home gui delete {slot}", color: 0xFF9CAA }
 
   home-color:
+    centered: true
     title: home-color
     layout: atlas
     atlas-color: 0x9EE3DA
     content-slots: *grid
     buttons:
-      <<: [*frame, *back, *paging]
-      4: { icon: PAINTING, name: home-color, lore: [menu-atlas-choose], action: "@none" }
+      <<: [*nav, *paging, *readout]
+      18: { <<: *nav-explore, glint: true }
 
   home-icon-bar:
+    centered: true
     title: home-bar-icon
     layout: atlas
     atlas-color: 0x9EE3DA
     buttons:
-      <<: [*frame, *back]
-      4: { icon: PAPER, name: home-bar-icon, lore: [home-icon-limit], action: "@none" }
+      <<: *nav
+      18: { <<: *nav-explore, glint: true }
       21: { icon: SNOWBALL, name: home-style-default, lore: [home-icon-limit, menu-atlas-choose], action: "home gui icon {slot} default" }
       23: { icon: STRING, name: home-style-bowtie, lore: [home-icon-limit, menu-atlas-choose], action: "home gui icon {slot} bowtie" }
 
   home-icon-menu:
+    centered: true
     title: home-menu-icon
     layout: atlas
     atlas-color: 0x9EE3DA
     content-slots: *grid
     buttons:
-      <<: [*frame, *back, *paging]
-      4: { icon: WHITE_BED, name: home-menu-icon, lore: [menu-atlas-choose], action: "@none" }
+      <<: [*nav, *paging, *readout]
+      18: { <<: *nav-explore, glint: true }
 
   pomodoro:
+    centered: true
+    control-slots: [12, 13, 14, 15, 21, 22, 23, 24, 30, 31]
     title: pomodoro-main-title
     layout: atlas
     atlas-color: 0xD6B0FF
     buttons:
-      <<: [*frame, *back]
-      4: { <<: *focus, lore: [menu-item-pomodoro-lore], action: "@none" }
-      6: { icon: WRITABLE_BOOK, name: pomodoro-action-create, lore: [pomodoro-do-create, menu-nav-open], action: "pomodoro create" }
+      <<: [*nav, *readout]
+      9: { <<: *nav-overview, glint: true }
+      50: { icon: PAPER, name: pomodoro-status-name, action: "@none" }
+      12: { icon: WRITABLE_BOOK, name: pomodoro-action-create, lore: [pomodoro-do-create, menu-nav-open], action: "pomodoro create" }
+      13: { icon: BOOK, name: pomodoro-action-gallery, lore: [pomodoro-do-gallery, menu-nav-open], action: "pomodoro presets" }
+      14: { icon: KNOWLEDGE_BOOK, name: pomodoro-action-help, lore: [pomodoro-do-help], action: "pomodoro help" }
+      15: { icon: EXPERIENCE_BOTTLE, name: pomodoro-action-stats, lore: [pomodoro-do-stats], action: "pomodoro stats" }
       21: { icon: CLOCK, name: pomodoro-action-start, lore: [pomodoro-do-start, menu-nav-open], action: "pomodoro presets" }
-      23: { icon: REDSTONE_TORCH, name: pomodoro-action-pause, lore: [pomodoro-do-pause], action: "pomodoro pause" }
-      25: { icon: BARRIER, name: pomodoro-action-stop, lore: [pomodoro-do-stop], action: "pomodoro stop" }
-      30: { icon: ARROW, name: pomodoro-action-next, lore: [pomodoro-do-next], action: "pomodoro next" }
-      32: { icon: BOOK, name: pomodoro-action-gallery, lore: [pomodoro-do-gallery, menu-nav-open], action: "pomodoro presets" }
-      34: { icon: EXPERIENCE_BOTTLE, name: pomodoro-action-stats, lore: [pomodoro-do-stats], action: "pomodoro stats" }
-      38: { icon: LIME_DYE, name: pomodoro-toggle-bossbar-on, lore: [menu-atlas-toggle], action: "pomodoro visuals bossbar" }
-      40: { icon: LIME_DYE, name: pomodoro-toggle-title-on, lore: [menu-atlas-toggle], action: "pomodoro visuals title" }
-      42: { icon: KNOWLEDGE_BOOK, name: pomodoro-action-help, lore: [pomodoro-do-help], action: "pomodoro help" }
-      47: { icon: PAPER, name: pomodoro-status-name, action: "@none" }
+      22: { icon: REDSTONE_TORCH, name: pomodoro-action-pause, lore: [pomodoro-do-pause], action: "pomodoro pause" }
+      23: { icon: BARRIER, name: pomodoro-action-stop, lore: [pomodoro-do-stop], action: "pomodoro stop" }
+      24: { icon: ARROW, name: pomodoro-action-next, lore: [pomodoro-do-next], action: "pomodoro next" }
+      30: { icon: LIME_DYE, name: pomodoro-toggle-bossbar-on, lore: [menu-atlas-toggle], action: "pomodoro visuals bossbar" }
+      31: { icon: LIME_DYE, name: pomodoro-toggle-title-on, lore: [menu-atlas-toggle], action: "pomodoro visuals title" }
 
   pomodoro-gallery:
+    centered: true
+    control-slots: [38]
     title: pomodoro-gallery-title
     layout: atlas
     atlas-color: 0xD6B0FF
     content-slots: *grid
     buttons:
-      <<: [*frame, *back, *paging]
-      4: { icon: BOOK, name: pomodoro-action-gallery, lore: [pomodoro-do-gallery], action: "@none" }
-      6: { icon: WRITABLE_BOOK, name: pomodoro-action-create, lore: [pomodoro-do-create, menu-nav-open], action: "pomodoro create" }
+      <<: [*nav, *paging, *readout]
+      9: { <<: *nav-overview, glint: true }
+      38: { icon: WRITABLE_BOOK, name: pomodoro-action-create, lore: [pomodoro-do-create, menu-nav-open], action: "pomodoro create" }
 
   pomodoro-editor:
+    centered: true
+    control-slots: [12, 13, 14, 15, 16, 21, 22, 38, 40, 42]
     title: pomodoro-editor-title
     layout: atlas
     atlas-color: 0xD6B0FF
     buttons:
-      <<: [*frame, *back]
-      4: { icon: CLOCK, name: pomodoro-editor-preview, action: "@none" }
-      10: { icon: NAME_TAG, name: pomodoro-editor-name, lore: [pomodoro-editor-name-help], action: "pomodoro editor name" }
-      11: { icon: IRON_PICKAXE, name: pomodoro-preset-work, lore: [pomodoro-editor-adjust-hint], action: "pomodoro editor work up", action-right: "pomodoro editor work down" }
-      12: { icon: APPLE, name: pomodoro-preset-break, lore: [pomodoro-editor-adjust-hint], action: "pomodoro editor break up", action-right: "pomodoro editor break down" }
-      13: { icon: CAKE, name: pomodoro-preset-long-break, lore: [pomodoro-editor-adjust-hint], action: "pomodoro editor long-break up", action-right: "pomodoro editor long-break down" }
-      14: { icon: CLOCK, name: pomodoro-preset-sessions, lore: [pomodoro-editor-adjust-hint], action: "pomodoro editor sessions up", action-right: "pomodoro editor sessions down" }
-      15: { icon: PAINTING, name: pomodoro-editor-icon, lore: [pomodoro-editor-icon-help], action: "pomodoro editor icon up", action-right: "pomodoro editor icon down" }
-      16: { icon: MILK_BUCKET, name: pomodoro-editor-reset, lore: [pomodoro-do-reset], action: "pomodoro editor reset" }
+      <<: [*nav, *readout]
+      9: { <<: *nav-overview, glint: true }
+      50: { icon: CLOCK, name: pomodoro-editor-preview, action: "@none" }
+      12: { icon: NAME_TAG, name: pomodoro-editor-name, lore: [pomodoro-editor-name-help], action: "pomodoro editor name" }
+      13: { icon: IRON_PICKAXE, name: pomodoro-preset-work, lore: [pomodoro-editor-adjust-hint], action: "pomodoro editor work up", action-right: "pomodoro editor work down" }
+      14: { icon: APPLE, name: pomodoro-preset-break, lore: [pomodoro-editor-adjust-hint], action: "pomodoro editor break up", action-right: "pomodoro editor break down" }
+      15: { icon: CAKE, name: pomodoro-preset-long-break, lore: [pomodoro-editor-adjust-hint], action: "pomodoro editor long-break up", action-right: "pomodoro editor long-break down" }
+      16: { icon: CLOCK, name: pomodoro-preset-sessions, lore: [pomodoro-editor-adjust-hint], action: "pomodoro editor sessions up", action-right: "pomodoro editor sessions down" }
+      21: { icon: PAINTING, name: pomodoro-editor-icon, lore: [pomodoro-editor-icon-help], action: "pomodoro editor icon up", action-right: "pomodoro editor icon down" }
+      22: { icon: MILK_BUCKET, name: pomodoro-editor-reset, lore: [pomodoro-do-reset], action: "pomodoro editor reset" }
       38: { icon: LIME_CONCRETE, name: pomodoro-editor-save, lore: [menu-atlas-save], action: "pomodoro editor save" }
       40: { icon: MAP, name: pomodoro-editor-duplicate, lore: [menu-atlas-copy], action: "pomodoro editor duplicate" }
       42: { icon: LAVA_BUCKET, name: pomodoro-editor-delete, lore: [menu-nav-open], action: "pomodoro editor delete", color: 0xFF9CAA }
 
   confirm:
+    centered: true
+    control-slots: [11, 43]
     title: pomodoro-confirm-delete-title
     layout: atlas
     atlas-color: 0xD6B0FF
+    landmark-slot: 13
     buttons:
-      <<: *frame
-      4: { icon: WRITABLE_BOOK, name: menu-atlas-confirm, action: "@none" }
-      45: { icon: OAK_DOOR, name: pomodoro-confirm-no, lore: [menu-item-back-up-lore], action: "@cancel" }
-      53: { icon: LIME_CONCRETE, name: pomodoro-confirm-yes, lore: [menu-atlas-confirm], action: "@confirm" }
+      <<: *nav
+      11: { icon: OAK_DOOR, name: pomodoro-confirm-no, lore: [menu-item-back-up-lore], action: "@cancel" }
+      13: { icon: WRITABLE_BOOK, name: menu-atlas-confirm, action: "@none" }
+      43: { icon: LIME_CONCRETE, name: pomodoro-confirm-yes, lore: [menu-atlas-confirm], action: "@confirm" }

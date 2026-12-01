@@ -49,22 +49,22 @@
 
 ---
 
-## 当前基线（2026-12-01 实测）
+## 当前基线（2026-12-02 实测）
 
-在本地工作区执行 `./gradlew check build --offline`（三道门禁 `verifyArchitecture`、
+在本地工作区执行 `./gradlew check build --offline`，本次用 init 脚本为 core 测试单独指定临时目录（三道门禁 `verifyArchitecture`、
 `verifyCoverage` 与配置门禁 `ConfigSchemaTest` 已经挂在 `check` 里，见 [06 §7](06-测试与验证.md)）：
 
 | 项目 | 实测值 |
 |---|---|
-| 测试 | **1499 个**，0 failure / 0 error，**0 skipped** |
-| 总体行覆盖率 | **81.98%**（门禁 ≥ 70%） |
+| 测试 | **1510 个**，0 failure / 0 error，**0 skipped** |
+| 总体行覆盖率 | **83.98%**（门禁 ≥ 70%） |
 | economy domain 行覆盖率 | **94.74%**（门禁 ≥ 90%） |
-| 语言键 | 中英各 **775** 键（顶层键，不含 `help-header` 块标量里的命令行），键名与占位符完全对齐 |
+| 语言键 | 中英各 **782** 键（顶层键，不含 `help-header` 块标量里的命令行），键名与占位符完全对齐 |
 | 构建 | `BUILD SUCCESSFUL` |
 | 产物 | `core/build/libs/Meowo-26.0.1.jar`（单 jar，含全部 context，约 3.4 MB） |
 
-分模块（同一次运行）：`agents` 471 · `core` 324 · `chat` 170 · **`platform` 127** ·
-`pomodoro` 82 · `ui` 57 · `nametag` 40 · **`invsee` 37** · `mine` 36 · `economy` 42 ·
+分模块（同一次运行）：`agents` 471 · `core` 331 · `chat` 170 · **`platform` 131** ·
+`pomodoro` 82 · `ui` 62 · `nametag` 40 · **`invsee` 37** · `mine` 36 · `economy` 42 ·
 **`avatar` 26** · `teleport` 23 · `webapi` 19 · `sit` 11 · `shop` 10 · `home` 9 ·
 `shared` 8 · `render` 2。
 
@@ -170,13 +170,14 @@ EOF
 > 这是 iCloud 在构建过程中搬运/加锁 `build/test-results/`。判断方法：直接读 XML 统计，
 > 失败数若为 0，就是环境而非代码；重跑一次同样的命令通常就过。
 
-按测试类分布（共 137 个类，下表是最大的 16 个；`meowo-agents` 一个 context 占了 38 个类、471 个测试）：
+按测试类分布（共 141 个类，下表是最大的 16 个；`meowo-agents` 一个 context 占了 38 个类、471 个测试）：
 
 ```
  132  com.meowo.core.MeowoRuntimeTest
   47  com.meowo.core.PomodoroIntegrationTest
   46  com.meowo.agents.domain.PromptBuilderTest
-  26  com.meowo.platform.ChatLineTest
+  27  com.meowo.platform.ChatLineTest
+  26  com.meowo.ui.UILoaderTest
   26  com.meowo.agents.application.AgentRuntimeTest
   25  com.meowo.chat.domain.EmojiParserTest
   24  com.meowo.core.HomeIntegrationTest

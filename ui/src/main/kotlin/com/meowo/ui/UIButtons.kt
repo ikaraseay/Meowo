@@ -123,7 +123,7 @@ class UIPageMemory {
      * the beginning.
      */
     fun resume(viewer: UUID, screen: String, requested: Int): Int =
-        if (requested > 0) requested else (pages[viewer to screen] ?: 0)
+        if (requested >= 0) requested else (pages[viewer to screen] ?: 0)
 
     /** Forgets one reader's pages, so a session does not outlive the player. */
     fun clear(viewer: UUID) {

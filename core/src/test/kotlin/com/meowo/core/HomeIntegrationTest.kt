@@ -95,14 +95,14 @@ class HomeIntegrationTest {
      * Named so a failure says which function moved rather than which integer did.
      */
     private companion object {
-        const val CONFIRM_YES = 53
+        const val CONFIRM_YES = 43
         const val CELL_COLOR = 25
         const val CELL_BAR_ICON = 32
         const val CELL_MENU_ICON = 30
         const val CELL_VISIBLE = 34
-        const val COLOR_SEVENTH = 16
+        const val COLOR_SEVENTH = 13
         const val BAR_BOWTIE = 23
-        const val MENU_ICON_BELL = 15
+        const val MENU_ICON_BELL = 22
     }
     private fun stand(x:Double,y:Double,z:Double) {
         val world=player.world;world.getBlockAt(kotlin.math.floor(x).toInt(),kotlin.math.floor(y).toInt()-1,kotlin.math.floor(z).toInt()).type=Material.STONE
@@ -260,8 +260,11 @@ class HomeIntegrationTest {
         assertEquals(0,moved,"and must not move the player either")
         assertTrue(spoken(player).contains("落点不安全"),"and it has to say why: ${spoken(player)}")
 
-        command("gui","1","force");click(CONFIRM_YES);pump { moved==1 }
+        command("gui","1","force");click(CONFIRM_YES)
+        pump { player.getPotionEffect(PotionEffectType.DARKNESS)!=null }
+        server.scheduler.performTicks(HomeSettings().countdownSeconds * 20L + 1)
 
+        assertEquals(1,moved)
         assertEquals(0.5,player.location.x);assertEquals(65.0,player.location.y)
         assertEquals(BigDecimal("9400.00"),balance(),"a forced trip costs the same as a normal one")
     }

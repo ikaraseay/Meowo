@@ -40,6 +40,7 @@ data class UIButton(
     /** A colour for the name, as `0xRRGGBB`; null means the screen's default. */
     val color: Int? = null,
     val requiresRoute: String? = null,
+    val favorite: String? = null,
 )
 
 /**
@@ -56,12 +57,12 @@ data class UIScreen(
     val buttons: Map<Int, UIButton>,
     /** Where a dynamic list's elements go, in reading order. Empty for a static screen. */
     val contentSlots: List<Int> = emptyList(),
-    /** The rail says "back"; on a list it says "previous page". One cell, two labels, chosen by the screen. */
+    /** Legacy label fields kept for operator layouts; shipped glass cells are unnamed. */
     val railName: String = "",
     val railLore: String = "",
     val plinthName: String = "",
     val plinthLore: String = "",
-    /** Whether to draw the shared crystal frame and bottom rail. */
+    /** Whether to draw the shared glass frame and its dark return cells. */
     val chrome: Boolean = true,
     /**
      * Which layout the screen is drawn in.
@@ -77,6 +78,17 @@ data class UIScreen(
     /** The cell that shows where the reader is: the page number on a list, a module's own readout. */
     val statusSlot: Int = DEFAULT_STATUS_SLOT,
     val atlasColor: Int? = null,
+    val centered: Boolean = false,
+    /**
+     * The cells that are **function keys** rather than content.
+     *
+     * They are listed here in the order the file declares them, because that order is the order they
+     * are laid out in: the first key takes the left half of the topmost pair, the second the right
+     * half, the third the left half of the next pair, and so on. The slots in the file are only
+     * **names** — they identify a cell for a module to override — the positions are the renderer's
+     * to choose, and it chooses them symmetrically.
+     */
+    val controlSlots: List<Int> = emptyList(),
 ) {
     val isList: Boolean get() = contentSlots.isNotEmpty()
 
@@ -87,7 +99,7 @@ data class UIScreen(
  * How a screen is laid out.
  *
  * The two layouts differ in what `@back` means and where the reader's position is shown. An **atlas**
- * screen is the map: `@back` goes up one level, and the footer says where the reader is. A **legacy**
+ * screen is the map: `@back` goes up one level, and the status cell says where the reader is. A **legacy**
  * screen is an older list layout, where `@back` is the previous page.
  */
 enum class ScreenLayout {
@@ -95,11 +107,16 @@ enum class ScreenLayout {
     ATLAS,
 }
 
-/** The cell a screen's landmark lives in unless the file says otherwise. */
-const val DEFAULT_LANDMARK_SLOT = 4
+/** The summary cell of the 5×4 feature area unless the file says otherwise. */
+const val DEFAULT_LANDMARK_SLOT = 13
 
-/** The cell a screen's readout lives in unless the file says otherwise. */
-const val DEFAULT_STATUS_SLOT = 47
+/**
+ * The cell a screen's readout lives in unless the file says otherwise.
+ *
+ * It is the middle of the bottom gray row, between the two page arrows: on the panel's axis, so a
+ * readout never breaks the symmetry of the panel that carries it.
+ */
+const val DEFAULT_STATUS_SLOT = 50
 
 /**
  * The built-in actions the UI module handles itself.
@@ -194,7 +211,7 @@ object UICommand {
 /** The whole file: every screen, by id. */
 data class UILayout(
     val screens: Map<String, UIScreen>,
-    /** Rows every screen gets unless it says otherwise; the rail needs a bottom row. */
+    /** Rows every screen gets unless it says otherwise. */
     val defaultRows: Int,
     /**
      * Things the operator should know about the file, as one line each.

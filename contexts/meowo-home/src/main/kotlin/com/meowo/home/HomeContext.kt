@@ -764,8 +764,8 @@ class HomeContext(private val host: PlatformHost, private val settings: HomeSett
      *
      * The layout, icons, wording and commands are `ui.yml`'s. This supplies only what the module knows: which
      * home is being shown (`{slot}`), which way its visibility cell should flip it (`{show}`), and the cells
-     * whose text is data — its name, coordinates, distance, price. The rail and the bedrock floor belong to the
-     * renderer now, so no page can be written without an exit; the height is the config's too.
+     * whose text is data — its name, coordinates, distance, price. The glass frame and its return cells belong
+     * to the renderer now, so no page can be written without an exit; the height is the config's too.
      */
     private fun open(
         player: Player,
@@ -814,7 +814,7 @@ class HomeContext(private val host: PlatformHost, private val settings: HomeSett
         open(
             player, SCREEN_EDIT,
             overrides=mapOf(
-                4 to homeElement(player,home),
+                13 to homeElement(player,home),
                 // Offered only when it would work. Hidden, not shown-and-refused: a button that always ends
                 // in a refusal teaches the player that the menu lies about what the server allows.
                 // A hidden cell needs no content; the config's own name and icon are simply not drawn.
@@ -882,9 +882,9 @@ class HomeContext(private val host: PlatformHost, private val settings: HomeSett
         open(
             player, SCREEN_CONFIRM,
             overrides=mapOf(
-                4 to homeElement(player,home),
+                13 to homeElement(player,home),
                 // The plugin has **one** confirmation page; this context fills in what it is asking about.
-                53 to UIAPI.UIElement(
+                43 to UIAPI.UIElement(
                     if (deleting) "LAVA_BUCKET" else "LIME_CONCRETE",
                     if (deleting) "menu-atlas-confirm-delete" else "home-confirm",
                     listOfNotNull(detail, "home-confirm-tax".takeIf { key == "home-confirm-set" }, "menu-atlas-confirm"),

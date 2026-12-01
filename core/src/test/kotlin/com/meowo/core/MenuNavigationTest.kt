@@ -56,11 +56,11 @@ class MenuNavigationTest {
             assertNotNull(ui.page, "the menu must open")
             assertEquals(Material.WHITE_BED, ui.page!!.buttons[21]!!.item.type)
 
-            // The last of three pages: the home sits at slot 65, which the paging maths must land on.
+            // The last of four pages: the home sits at slot 65, which the paging maths must land on.
             menu.openHomes(player.uniqueId, 99)
             val page = ui.page!!
-            assertTrue(page.title.contains("3/3"), "expected the last page, was: ${page.title}")
-            // The home occupies slot 65, i.e. the ninth cell of the third page — found rather than
+            assertTrue(page.title.contains("4/4"), "expected the last page, was: ${page.title}")
+            // The home occupies slot 65, i.e. the fifth cell of the fourth page — found rather than
             // restated, so the test does not encode the grid a second time.
             val bed = page.buttons.values.firstOrNull { it.item.type == Material.WHITE_BED }
             assertNotNull(bed, "the home must appear on the page it belongs to")

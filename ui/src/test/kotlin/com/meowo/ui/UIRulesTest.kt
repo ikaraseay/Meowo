@@ -137,7 +137,8 @@ class UIRulesTest {
         val memory = UIPageMemory()
         val alice = UUID.randomUUID()
         memory.remember(alice, "pomodoro-gallery", 3)
-        assertEquals(3, memory.resume(alice, "pomodoro-gallery", 0))
+        assertEquals(3, memory.resume(alice, "pomodoro-gallery", -1))
+        assertEquals(0, memory.resume(alice, "pomodoro-gallery", 0))
     }
 
     @Test fun `a page the caller names wins over the memory`() {

@@ -15,12 +15,12 @@
 
 `platform` 现在承担的是**宿主契约**：`PlatformHost`（主线程、指令注册、消息）、`Messages`、`CommandRouter`，外加 `MenuChrome` 这份不依赖菜单框架的"房子风格"。它的测试全部不需要服务端，这是刻意维持的性质——`verifyArchitecture` 也在守着模块纯度。
 
-UI 模块必须依赖 TabooLib（`buildMenu` / `PageableChest` / `ClickEvent`）。把这份依赖放进 `platform`，等于把"宿主契约"和"菜单框架"绑死：任何只想发消息、注册指令的模块都会被拖上 TabooLib 的传递依赖，platform 的单测也不再能脱离菜单框架跑。
+`ui` 模块使用 Bukkit 箱子库存和点击事件，通过 Paper 26.2 的容器同步器显示背包侧收藏。`platform` 提供玻璃槽位和配色。
 
 分开放之后：
 
 - `platform`：宿主契约 + 风格常量（`MenuChrome`）。不引入 TabooLib。
-- `ui`：唯一的菜单框架集成点 + 配置模型 + 动作派发。
+- `ui`：菜单渲染、配置模型、动作派发和背包侧显示。
 - `api`：`UIAPI`，让模块把界面"递"给 `ui`，模块之间仍然互不 import。
 
 ## 调用方式
@@ -37,8 +37,8 @@ screens:
     buttons:
       10: { icon: AMETHYST_CLUSTER, name: "开始专注", lore: ["挑一个预设开始"], action: "pomodoro start" }
       11: { icon: REDSTONE_TORCH,  name: "暂停",     lore: ["停表，回来再继续"], action: "pomodoro pause" }
-      46: { icon: PURPLE_STAINED_GLASS_PANE, name: "返回", action: "@back" }
-      45: { icon: BEDROCK, name: "主菜单", action: "@main-menu" }
+      12: { icon: CLOCK, name: "计时", action: "pomodoro gui" }
+      28: { icon: ENDER_EYE, name: "分享本页", action: "meowo menu share pomodoro" }
 ```
 
 `@` 前缀是 `ui` 自己实现的内置动作（`@close` / `@back` / `@main-menu` / `@page-previous` / `@page-next`），不经过指令。
@@ -116,9 +116,9 @@ screens:
   confirm:         # 通用确认页（标题/详情由调用方传入）
 ```
 
-内置布局用 YAML 锚点复用公共按钮与文案。页面的 `layout: atlas` 表示它属于地图（`@back` 返回上一层，底栏显示页码），`atlas-color` 只是默认名称颜色，`landmark-slot` / `status-slot` 指定地标格与状态格，`requires-route` 可用于显隐依赖可选模块的按钮。具体位置见[玻璃地图](menu-atlas.md#6--9-槽位)。
+内置布局用 YAML 锚点复用公共按钮与文案。页面的 `layout: atlas` 表示它属于地图（`@back` 返回上一层，状态格显示页码），`atlas-color` 只是默认名称颜色，`landmark-slot` / `status-slot` 指定地标格与状态格，`requires-route` 可用于显隐依赖可选模块的按钮。具体位置见[玻璃菜单](menu-atlas.md#6--9-槽位)。
 
-## 迁移顺序
+## 历史迁移顺序
 
 1. 建 `ui/`，搬 `TabooPomodoroScreens` 的渲染与 `PomodoroIcons` 里的物品构造（内容与槽位一起进 `ui`）。
 2. 加 `ui.yml`，把番茄钟四个界面先配置化（含动态长廊走 `UIAPI.openList`）。
@@ -128,7 +128,4 @@ screens:
 
 ## 与测试的关系
 
-`ui` 的渲染需要真实服务端（TabooLib 菜单），因此：
-
-- **配置解析与动作派发**做成纯函数，可在 MockBukkit 下单测（槽位 → 动作、`@back` 解析、权限过滤）。
-- 渲染本身留给真实服务端验收；`TestPomodoroScreens` 那种"镜像渲染器"随迁移一起删掉——配置化之后，槽位与文案来自 config，测试直接断言配置模型即可，不再需要镜像。
+配置解析与槽位转换可在单元测试中验证。`MenuRenderingTest` 在 MockBukkit 上验证实际箱子库存及点击派发。背包侧显示和真实物品恢复需要 Paper 26.2 实机验证。

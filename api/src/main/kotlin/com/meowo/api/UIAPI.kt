@@ -55,23 +55,22 @@ interface UIAPI {
     /**
      * Opens the list screen [screen] with [elements].
      *
-     * [page] is the zero-based page the caller wants to resume on; the UI module clamps it to what fits.
+     * [page] is a zero-based page number. Omit it to resume the viewer's most recent page.
      */
     fun openList(
         viewer: UUID,
         screen: String,
         elements: List<UIElement>,
-        page: Int = 0,
+        page: Int = -1,
         overrides: Map<Int, UIElement> = emptyMap(),
         bindings: UIBindings = UIBindings(),
         values: Map<String, String> = emptyMap(),
     )
 
-    /**
-     * Replaces the **variable** cells of the screen currently open for [viewer], without reopening it.
-     *
-     * A click that flips a readout should change that readout, not swap the window out from under the cursor.
-     */
+    /** Selects a static screen in the active backpack panel, if available. Call on the server thread. */
+    fun openBackpack(viewer: UUID, screen: String, overrides: Map<Int, UIElement> = emptyMap()): Boolean = false
+
+    /** Replaces variable cells in the matching top screen or backpack panel without reopening the window. */
     fun refresh(viewer: UUID, screen: String, overrides: Map<Int, UIElement> = emptyMap())
 
     /**

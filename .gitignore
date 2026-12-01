@@ -8,6 +8,7 @@
 *.iml
 .DS_Store
 .tmp/
+.workbuddy/
 
 # A full clone of an upstream project, kept next to the `pomodoro` context only as a
 # reference while that context was being written. It carries its own Git history, so

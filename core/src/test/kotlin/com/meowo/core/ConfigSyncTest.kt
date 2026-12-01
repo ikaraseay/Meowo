@@ -85,8 +85,8 @@ class ConfigSyncTest {
         assertEquals("我的设置", merged.getString("screens.menu-settings.title"))
         assertEquals(setOf("22"), merged.getConfigurationSection("screens.menu-settings.buttons")!!.getKeys(false))
         assertFalse(merged.isSet("screens.menu-settings.atlas-color"))
-        assertEquals("meowo menu mail", merged.getString("screens.menu-overview.buttons.51.action"))
-        assertEquals("meowo menu share {section}", merged.getString("screens.menu-help.buttons.49.action"))
+        assertEquals("meowo menu explore", merged.getString("screens.menu-overview.buttons.18.action"))
+        assertTrue(merged.getBoolean("screens.menu-help.centered"))
         // And the shipped layout arrives around it.
         assertTrue(
             merged.getConfigurationSection("screens.pomodoro") != null,

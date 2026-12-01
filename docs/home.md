@@ -39,13 +39,13 @@
 
 家保存在 `plugins/Meowo/home/homes.db`，钱包/eco/收费账本仍在 `plugins/Meowo/economy/wallets.db`。备份时建议正常停服后一起保存这两个数据库。付费位置修改保留旧记录及预扣 ticket；重启按账本提交/退款状态完成保存或回滚。
 
-所有页面使用 TabooLib 标准 Chest。固定 TabooLib 版本对 Paper 26.2 的 NMS 支持不足，本项目排除 BukkitUI 套件附带的 `bukkit-nms`，保留标准 UI 与默认版本保护；不使用虚拟背包、Anvil 或 raw-title 功能。
+家园页面使用 `ui` 模块的箱子菜单。背包侧收藏由 Paper 26.2 的容器同步器发送给客户端。
 
 [调研与实施计划](plans/home.md) · [原版定位栏说明](https://www.minecraft.net/en-us/article/minecraft-java-edition-1-21-6)
 
 ## 总菜单与容量权限
 
-Shift + F（潜行时交换主副手键）或 `/menu` 打开总菜单，家园入口进入 menu 模块绘制的 28 格分页总览；`/menu homes 2` 直接打开第二页。超过一页会自动生成更多页面，使用左右箭头翻页。
+Shift + F（潜行时交换主副手键）或 `/menu` 打开总菜单。家园列表每页 20 格，沿白色内容区居中排列。底部的翻页箭头对齐内容区两侧，页码居中。`/menu homes 2` 直接打开第二页。
 
 默认容量仍为配置的 `home.limit`（10）。赋予 `meowo.home.limit.20`、`meowo.home.limit.50` 等权限可覆盖容量，取已授权的最高数字，支持 1–1000；降低容量保留旧家并允许使用和编辑。SQLite 自动迁移旧 10 格限制并保留待结算记录。
 

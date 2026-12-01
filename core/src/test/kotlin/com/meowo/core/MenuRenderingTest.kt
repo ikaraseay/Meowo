@@ -1,0 +1,178 @@
+package com.meowo.core
+
+import com.meowo.api.UIAPI
+import com.meowo.platform.MenuChrome
+import org.bukkit.Material
+import org.bukkit.NamespacedKey
+import org.bukkit.event.inventory.ClickType
+import org.bukkit.event.inventory.InventoryAction
+import org.bukkit.event.inventory.InventoryClickEvent
+import org.bukkit.event.inventory.InventoryType
+import org.bukkit.inventory.ItemStack
+import org.bukkit.persistence.PersistentDataType
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.mockbukkit.mockbukkit.MockBukkit
+import org.mockbukkit.mockbukkit.ServerMock
+import org.mockbukkit.mockbukkit.entity.PlayerMock
+import java.io.File
+
+class MenuRenderingTest {
+    private lateinit var server: ServerMock
+    private lateinit var plugin: TestPlugin
+    private lateinit var runtime: MeowoRuntime
+    private lateinit var player: PlayerMock
+
+    @BeforeEach fun start() {
+        server = MockBukkit.mock()
+        plugin = MockBukkit.loadWith(TestPlugin::class.java, File("build/resources/main/plugin.yml"))
+        plugin.description.permissions.forEach { server.pluginManager.addPermission(it) }
+        runtime = MeowoRuntime(plugin)
+        runtime.start()
+        player = server.addPlayer("Viewer")
+    }
+
+    @AfterEach fun stop() {
+        try { runtime.close() } finally { MockBukkit.unmock() }
+    }
+
+    private fun open(section: String = "") {
+        server.dispatchCommand(player, "meowo menu $section".trimEnd())
+    }
+
+    private fun click(slot: Int, type: ClickType = ClickType.LEFT) {
+        val event = InventoryClickEvent(player.openInventory, InventoryType.SlotType.CONTAINER, slot, type, InventoryAction.NOTHING)
+        server.pluginManager.callEvent(event)
+        assertTrue(event.isCancelled)
+        server.scheduler.performTicks(1)
+    }
+
+    private fun material(slot: Int) = player.openInventory.topInventory.getItem(slot)?.type
+
+    @Test fun `static and list items fill the white area symmetrically`() {
+        open()
+        // Six entries: two rows of three, each centred on the middle column.
+        assertEquals(Material.WHITE_BED, material(23))
+        assertEquals(Material.CLOCK, material(32))
+        assertEquals(Material.GOLD_NUGGET, material(22))
+        assertEquals(Material.LODESTONE, material(24))
+        assertEquals(Material.COPPER_INGOT, material(31))
+        assertEquals(Material.HONEY_BOTTLE, material(33))
+        assertEquals(Material.WHITE_STAINED_GLASS_PANE, material(36))
+        assertEquals(Material.GRAY_STAINED_GLASS_PANE, material(11))
+        assertEquals(Material.PINK_STAINED_GLASS_PANE, material(47))
+        assertTrue(player.openInventory.topInventory.getItem(47)!!.itemMeta.isHideTooltip)
+
+        open("explore")
+        // Two entries stack, because a row of two cannot be centred on the middle column.
+        assertEquals(Material.WHITE_BED, material(23))
+        assertEquals(Material.LODESTONE, material(32))
+        assertEquals(Material.WHITE_STAINED_GLASS_PANE, material(24))
+
+        open("homes 1")
+        assertEquals(Material.LIGHT_GRAY_DYE, material(MenuChrome.centeredSlots(1, MenuChrome.CONTENT_SLOTS).first()))
+        // The readout sits on the axis, between the two page arrows.
+        assertEquals(Material.PAPER, material(MenuChrome.PAGE_STATUS_SLOT))
+        // The one function key the page has cannot be paired, so it takes the axis in the header.
+        assertEquals(Material.COMPASS, material(MenuChrome.TOP_CENTER_SLOT))
+        assertTrue(MenuChrome.CONTENT_SLOTS.none { material(it) == Material.COMPASS })
+        assertEquals(Material.GRAY_STAINED_GLASS_PANE, material(38))
+        assertTrue(MenuChrome.FUNCTION_COLUMN.all { material(it) == Material.WHITE_STAINED_GLASS_PANE })
+    }
+
+    @Test fun `bottom right shares the current page or closes when sharing is unavailable`() {
+        val reader = server.addPlayer("Reader")
+        open("help")
+        assertEquals(Material.ENDER_EYE, material(MenuChrome.SHARE_SLOT))
+        click(MenuChrome.SHARE_SLOT)
+        assertTrue(reader.nextMessage()!!.contains("Help"))
+
+        player.addAttachment(plugin, "meowo.chat.use", false)
+        open("help")
+        assertEquals(Material.PINK_STAINED_GLASS_PANE, material(MenuChrome.SHARE_SLOT))
+        click(MenuChrome.SHARE_SLOT)
+        assertTrue(player.openInventory.topInventory?.type != InventoryType.CHEST)
+    }
+
+    @Test fun `page arrows stay symmetric as a list goes from full to sparse`() {
+        val ui = server.servicesManager.load(UIAPI::class.java)!!
+        val items = List(43) { UIAPI.UIElement("DIAMOND", "Entry ${it + 1}", action = "@none") }
+        ui.openList(player.uniqueId, "menu-homes", items, page = 0)
+
+        assertTrue(MenuChrome.CONTENT_SLOTS.all { material(it) == Material.DIAMOND })
+        assertTrue(MenuChrome.FUNCTION_COLUMN.all { material(it) == Material.WHITE_STAINED_GLASS_PANE })
+        assertEquals(Material.WHITE_STAINED_GLASS_PANE, material(MenuChrome.PREVIOUS_PAGE_SLOT))
+        assertEquals(Material.PAPER, material(MenuChrome.PAGE_STATUS_SLOT))
+        click(MenuChrome.NEXT_PAGE_SLOT)
+        assertEquals(Material.ARROW, material(MenuChrome.PREVIOUS_PAGE_SLOT))
+        assertEquals(Material.PAPER, material(MenuChrome.PAGE_STATUS_SLOT))
+        assertEquals(Material.COMPASS, material(MenuChrome.TOP_CENTER_SLOT))
+        assertEquals(Material.ARROW, material(MenuChrome.NEXT_PAGE_SLOT))
+        click(MenuChrome.NEXT_PAGE_SLOT)
+        assertEquals(setOf(22, 23, 24), MenuChrome.CONTENT_SLOTS.filter { material(it) == Material.DIAMOND }.toSet())
+        assertEquals(Material.WHITE_STAINED_GLASS_PANE, material(MenuChrome.NEXT_PAGE_SLOT))
+        click(MenuChrome.PREVIOUS_PAGE_SLOT)
+        assertTrue(MenuChrome.CONTENT_SLOTS.all { material(it) == Material.DIAMOND })
+    }
+
+    @Test fun `dense shop fills the center rows and keeps its sell control on the gray rail`() {
+        val ui = server.servicesManager.load(UIAPI::class.java)!!
+        val items = List(17) { UIAPI.UIElement("DIAMOND", "Entry ${it + 1}", action = "@none") }
+        ui.openList(player.uniqueId, "shop", items)
+
+        val occupied = MenuChrome.CONTENT_SLOTS.filter { material(it) == Material.DIAMOND }
+        assertEquals(listOf(3, 5, 5, 4), (1..4).map { row -> occupied.count { it / 9 == row } })
+        assertEquals(17, occupied.size)
+        assertTrue(occupied.all { it % 9 in 3..7 })
+        assertEquals(Material.PAPER, material(MenuChrome.PAGE_STATUS_SLOT))
+        assertEquals(Material.PAPER, material(MenuChrome.TOP_CENTER_SLOT))
+    }
+
+    @Test fun `timer actions live on the gray rails and the readout on the axis`() {
+        server.dispatchCommand(player, "pomodoro gui")
+        assertEquals(Material.PAPER, material(MenuChrome.PAGE_STATUS_SLOT))
+        assertTrue(MenuChrome.CONTENT_SLOTS.all { material(it) == Material.WHITE_STAINED_GLASS_PANE })
+        // Ten actions: five mirror pairs on the gray frame, none of them in the white area.
+        listOf(11, 17, 20, 26, 29, 35, 38, 44, 49, 51).forEach { slot ->
+            assertTrue(material(slot) != Material.WHITE_STAINED_GLASS_PANE, "the action at $slot is missing")
+        }
+
+        val ui = server.servicesManager.load(UIAPI::class.java)!!
+        val presets = List(3) { UIAPI.UIElement("CLOCK", "Preset ${it + 1}", action = "@none") }
+        ui.openList(player.uniqueId, "pomodoro-gallery", presets)
+        assertEquals(setOf(22, 23, 24), MenuChrome.CONTENT_SLOTS.filter { material(it) == Material.CLOCK }.toSet())
+        assertEquals(Material.WRITABLE_BOOK, material(MenuChrome.TOP_CENTER_SLOT))
+    }
+
+    @Test fun `shift right favorites an icon without activating it or editing the inventory`() {
+        player.inventory.setItem(9, ItemStack(Material.DIAMOND, 3))
+        open()
+        val key = NamespacedKey(plugin, "menu-favorites")
+        click(MenuChrome.CONTENT_SLOTS.first(), ClickType.SHIFT_RIGHT)
+        assertEquals("homes", player.persistentDataContainer.get(key, PersistentDataType.STRING))
+        assertEquals(Material.WHITE_BED, material(MenuChrome.CONTENT_SLOTS.first()))
+        player.closeInventory()
+        open()
+        assertTrue(player.openInventory.topInventory.getItem(MenuChrome.CONTENT_SLOTS.first())!!.itemMeta.enchantmentGlintOverride)
+        click(MenuChrome.CONTENT_SLOTS.first(), ClickType.SHIFT_RIGHT)
+        assertEquals("", player.persistentDataContainer.get(key, PersistentDataType.STRING))
+        assertEquals(ItemStack(Material.DIAMOND, 3), player.inventory.getItem(9))
+    }
+
+    @Test fun `return can revisit exactly three previous screens`() {
+        open()
+        open("explore")
+        open("help")
+        open("settings")
+        open("economy")
+        listOf(Material.PURPLE_DYE, Material.WRITTEN_BOOK, Material.WHITE_BED).forEach { icon ->
+            click(3)
+            assertEquals(icon, material(MenuChrome.CONTENT_SLOTS.first()))
+        }
+        click(3)
+        assertTrue(player.openInventory.topInventory?.type != InventoryType.CHEST)
+    }
+}

@@ -41,6 +41,20 @@ class UINavigation {
         val stack = stacks.getOrPut(viewer) { ArrayDeque() }
         if (stack.lastOrNull()?.screen == frame.screen) stack.removeLast()
         stack.addLast(frame)
+        if (stack.size > 4) stack.removeFirst()
+    }
+
+    fun rememberPage(viewer: UUID, page: Int) {
+        val stack = stacks[viewer] ?: return
+        val frame = stack.removeLast()
+        stack.addLast(frame.copy(page = page))
+    }
+
+    fun rememberOverrides(viewer: UUID, screen: String, overrides: Map<Int, UIAPI.UIElement>) {
+        val stack = stacks[viewer] ?: return
+        val frame = stack.lastOrNull()?.takeIf { it.screen == screen } ?: return
+        stack.removeLast()
+        stack.addLast(frame.copy(overrides = frame.overrides + overrides))
     }
 
     /**

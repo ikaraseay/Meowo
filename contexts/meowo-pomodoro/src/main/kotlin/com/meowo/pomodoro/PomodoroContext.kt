@@ -215,9 +215,10 @@ class PomodoroContext(
             if (result.session.state.isCounting && result.session.secondsLeft in 1..WARN_AT_SECONDS) {
                 play(player) { it.timerEndWarning }
             }
-            // A tick that crossed a phase boundary changes what the menu should say, so the colonnade
-            // is repainted here as well as on a command.
-            if (result.crossedBoundary) repaint(player)
+            // The colonnade shows the clock itself, so it is repainted on **every** tick: a countdown
+            // that only redraws when the phase changes is a countdown that looks frozen. The repaint
+            // touches one cell, so it costs nothing to do it every second.
+            repaint(player)
             refresh(player, result.session)
             warnIfDrifting(player, result.session, player.location)
         }
@@ -506,7 +507,7 @@ class PomodoroContext(
     private fun colonnadeCells(player: Player): Map<Int, UIAPI.UIElement> {
         val session = sessionService.get(player.uniqueId)
         return mapOf(
-            CELL_STATUS to cells.status(session),
+            CELL_READOUT to cells.status(player, session),
             CELL_START to cells.start(session),
             CELL_BOSSBAR to cells.toggle(bossbarOn(player), "bossbar"),
             CELL_TITLE to cells.toggle(titleOn(player), "title"),
@@ -622,7 +623,7 @@ class PomodoroContext(
                     player.uniqueId, SCREEN_GALLERY,
                     elements = presets.mapIndexed { index, preset -> cells.preset(player, preset, index) },
                     page = requested,
-                    overrides = mapOf(CELL_STATUS to cells.galleryCore(player, presets.size, settings.customPresetLimit)),
+                    overrides = mapOf(CELL_READOUT to cells.galleryCore(player, presets.size, settings.customPresetLimit)),
                     bindings = UIBindings(
                         onBack = { openMainMenu(player) },
                         onMainMenu = { openMainMenuOfPlugin(player) },
@@ -634,7 +635,7 @@ class PomodoroContext(
     }
 
     /**
-     * The bedrock plinth's destination: the plugin's own main menu.
+     * The "main menu" binding's destination: the plugin's own main menu.
      *
      * Run as the player rather than opened through another context, so the entry is a normal command — it
      * goes through Bukkit's dispatch, its permission check still applies, and this context keeps not knowing
@@ -748,7 +749,7 @@ class PomodoroContext(
             // A new preset and an edited one are the same screen; the wording is what differs, and that is
             // state rather than config.
             title = if (draft.creating) host.messages.text(player, "pomodoro-editor-new-title", draft.working.name) else null,
-            overrides = mapOf(CELL_PREVIEW to cells.preview(player, draft.working, draft.creating)),
+            overrides = mapOf(CELL_READOUT to cells.preview(player, draft.working, draft.creating)),
             bindings = UIBindings(
                 onBack = { click(player); cancelEdit(player) },
                 onMainMenu = { openMainMenuOfPlugin(player) },
@@ -1033,7 +1034,8 @@ class PomodoroContext(
      *
      * Only the colonnade is rebuilt, because it is the screen that *displays* state: the gallery lists
      * presets, the editor shows a draft, and the confirmation asks a question — none of them changes
-     * when a timer ticks. Rebuilding those would also discard in-progress input.
+     * when a timer ticks. Rebuilding those would also discard in-progress input. The colonnade's
+     * readout is the clock, so it is rebuilt every second.
      */
     private fun repaint(player: Player) {
         if (!active.get() || !player.isOnline) return
@@ -1090,19 +1092,21 @@ class PomodoroContext(
         const val SCREEN_GALLERY = "pomodoro-gallery"
         const val SCREEN_EDITOR = "pomodoro-editor"
 
-        /** The four cells whose content follows the session or the preferences. */
         /**
          * The cells this context fills in.
          *
          * They are the cells `ui.yml` declares, and nothing else: a module writes to the slot the
          * **config** uses, so reading the config tells you which cell the module means. There used to be a
          * mapping layer between the two, and reading the config could not tell you where a value landed.
+         *
+         * [CELL_READOUT] is the panel's **axis**: the live session on the colonnade, the preset count on
+         * the gallery, the draft on the editor. It is the cell the layout keeps in the middle of the
+         * bottom row, so the readout is where every panel expects it.
          */
-        const val CELL_STATUS = 47
-        const val CELL_PREVIEW = 4
+        const val CELL_READOUT = 50
         const val CELL_START = 21
-        const val CELL_BOSSBAR = 38
-        const val CELL_TITLE = 40
+        const val CELL_BOSSBAR = 30
+        const val CELL_TITLE = 31
 
         /** Every 20 ticks, i.e. once a second — the granularity of the countdown itself. */
         const val TICK_PERIOD = 20L

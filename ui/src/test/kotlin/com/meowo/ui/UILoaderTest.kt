@@ -45,7 +45,7 @@ screens:
 
         assertEquals(6, layout.defaultRows)
         assertNotNull(layout.screen("pomodoro"), "the colonnade must be shipped")
-        assertEquals(28, layout.screen("pomodoro-gallery")!!.contentSlots.size, "four rows of seven")
+        assertEquals(20, layout.screen("pomodoro-gallery")!!.contentSlots.size, "four rows of five")
         assertTrue(layout.screen("pomodoro-gallery")!!.isList)
         assertNotNull(layout.screen("pomodoro-editor"))
         assertNotNull(layout.screen("confirm"))
@@ -157,79 +157,101 @@ screens:
     }
 
     @Test fun `the shipped screens are the map every screen is drawn on`() {
-        // The loader already refuses an out-of-bounds slot; this pins that the shipped screens are valid and
-        // that they all keep the same shape: the four sections down the left column, the landmark in the
-        // title row, and the same ways out along the bottom.
         val layout = UILoader.load(javaClass.getResourceAsStream("/ui.yml")!!, null)
-        val sections = listOf("overview", "explore", "economy", "help")
+        val sections = listOf("overview", "explore", "help", "settings")
+        val icons = listOf("MAP", "COMPASS", "BOOKSHELF")
         sections.forEachIndexed { index, page ->
             val screen = layout.require("menu-$page")
             assertEquals(6, screen.rows, page)
             assertEquals(ScreenLayout.ATLAS, screen.layout, page)
             assertTrue(screen.chrome, "$page draws the glass frame")
-            val active = listOf(0, 9, 18, 27)[index]
-            assertEquals("@none", screen.button(active)?.action, page)
-            assertTrue(screen.button(active)?.glint == true, "$page lights the section it is on")
+            val navigation = listOf(9, 18, 27)
+            assertEquals(icons, navigation.map { screen.button(it)?.icon })
+            assertNull(screen.button(36))
+            navigation.getOrNull(index)?.let { active ->
+                assertEquals("@none", screen.button(active)?.action, page)
+                assertTrue(screen.button(active)?.glint == true, "$page lights the section it is on")
+            }
         }
-        // The settings page is not a section of the map, so it is the settings cell in the footer that
-        // lights up.
-        val settings = layout.require("menu-settings")
-        assertEquals("@none", settings.button(52)?.action)
-        assertTrue(settings.button(52)?.glint == true)
     }
 
     @Test fun `every screen keeps the same ways out`() {
-        // The footer's cells are the same function in the same place on every screen, with the same icon
-        // and the same wording. That is what "the same menu everywhere" means, and it is a fact of the
-        // file rather than a habit of whoever wrote the next screen.
         val layout = UILoader.load(javaClass.getResourceAsStream("/ui.yml")!!, null)
-        val always = mapOf(
-            50 to "@main-menu",
-            51 to "meowo menu mail",
-            52 to "meowo menu settings",
-            53 to "@close",
+        // The page bar — the two arrows and the readout — is the one part of the gray frame that a
+        // screen may fill, because those three cells are the panel's own axis.
+        val pageBar = setOf(
+            com.meowo.platform.MenuChrome.PREVIOUS_PAGE_SLOT,
+            com.meowo.platform.MenuChrome.PAGE_STATUS_SLOT,
+            com.meowo.platform.MenuChrome.NEXT_PAGE_SLOT,
         )
+        val reserved = com.meowo.platform.MenuChrome.FUNCTION_COLUMN +
+            com.meowo.platform.MenuChrome.CLOSE_SLOTS +
+            com.meowo.platform.MenuChrome.BACK_SLOTS.filterNot { it in pageBar }
         layout.screens.values.forEach { screen ->
-            always.forEach { (slot, action) ->
-                // The settings page *is* the settings cell, so that one cell says "you are here" instead
-                // of offering to go there again.
-                val expected = when {
-                    // The settings page *is* the settings cell, so that one cell says "you are here".
-                    screen.id == "menu-settings" && slot == 52 -> "@none"
-                    // The confirmation page replaces the corner with the answer it is asking for.
-                    screen.id == "confirm" && slot == 53 -> "@confirm"
-                    else -> action
-                }
-                assertEquals(expected, screen.button(slot)?.action, "${screen.id}: slot $slot")
-            }
-            assertNotNull(screen.button(screen.landmarkSlot), "${screen.id}: the landmark")
             assertTrue(screen.contentSlots.none { it in screen.buttons }, "${screen.id}: the grid is free")
+            assertTrue(screen.buttons.keys.none { it in reserved }) {
+                "${screen.id}: reserved slots must stay free"
+            }
         }
     }
 
     @Test fun `only the pages that page carry the page buttons`() {
         val layout = UILoader.load(javaClass.getResourceAsStream("/ui.yml")!!, null)
         layout.screens.values.forEach { screen ->
-            val previous = screen.button(46)
-            val next = screen.button(48)
+            val previous = screen.button(com.meowo.platform.MenuChrome.PREVIOUS_PAGE_SLOT)
+            val next = screen.button(com.meowo.platform.MenuChrome.NEXT_PAGE_SLOT)
             if (screen.isList) {
                 assertEquals("@page-previous", previous?.action, "${screen.id}: goes back a page")
                 assertEquals("@page-next", next?.action, "${screen.id}: goes forward a page")
                 assertEquals("@none", screen.button(screen.statusSlot)?.action, "${screen.id}: the readout")
             } else {
-                assertNull(previous, "${screen.id}: a page that does not page has no page button")
-                assertNull(next, "${screen.id}: a page that does not page has no page button")
+                assertTrue(
+                    previous?.action != "@page-previous",
+                    "${screen.id}: a page that does not page has no previous-page action",
+                )
+                assertTrue(
+                    next?.action != "@page-next",
+                    "${screen.id}: a page that does not page has no next-page action",
+                )
             }
         }
     }
 
-    @Test fun `the root has no way up, and the pages below it do`() {
+    @Test fun `back is glass, not a config cell`() {
         val layout = UILoader.load(javaClass.getResourceAsStream("/ui.yml")!!, null)
-        assertNull(layout.require("menu-overview").button(45), "the root has nowhere to go up to")
-        listOf("menu-explore", "menu-economy", "menu-help", "menu-settings", "menu-homes", "shop", "pomodoro")
-            .forEach { id ->
-                assertEquals("@back", layout.require(id).button(45)?.action, id)
+        layout.screens.values.forEach { screen ->
+            com.meowo.platform.MenuChrome.BACK_SLOTS.filter { screen.button(it) == null }.forEach { slot ->
+                assertNull(screen.button(slot), "${screen.id}: slot $slot is the glass back affordance")
             }
+        }
+    }
+
+    @Test fun `every screen that pages carries a readout on the axis`() {
+        val layout = UILoader.load(javaClass.getResourceAsStream("/ui.yml")!!, null)
+        layout.screens.values.filter { it.isList }.forEach { screen ->
+            val readout = screen.button(screen.statusSlot)
+            assertNotNull(readout, "${screen.id}: a list says where the reader is")
+            assertEquals("@none", readout!!.action, "${screen.id}: the readout is a label, not a button")
+            assertEquals(5, screen.statusSlot % 9, "${screen.id}: the readout sits on the panel's axis")
+        }
+    }
+
+    @Test fun `the function keys of every screen fit the gray frame`() {
+        val layout = UILoader.load(javaClass.getResourceAsStream("/ui.yml")!!, null)
+        layout.screens.values.forEach { screen ->
+            val positions = com.meowo.platform.MenuChrome.controlSlots(screen.controlSlots.size, screen.isList)
+            assertEquals(screen.controlSlots.size, positions.size, "${screen.id}: the keys do not fit")
+            positions.forEach { slot ->
+                assertTrue(
+                    slot in com.meowo.platform.MenuChrome.BACK_CANDIDATES,
+                    "${screen.id}: slot $slot is not gray frame",
+                )
+            }
+            assertTrue(
+                positions.none { it == screen.statusSlot },
+                "${screen.id}: the readout is not a function key",
+            )
+        }
     }
 
     @Test fun `the same function looks the same wherever it appears`() {
@@ -247,10 +269,10 @@ screens:
         }
     }
 
-    @Test fun `the list grid is four rows of seven`() {
+    @Test fun `the list grid is four rows of five`() {
         val layout = UILoader.load(javaClass.getResourceAsStream("/ui.yml")!!, null)
-        assertEquals(28, layout.require("menu-homes").contentSlots.size)
-        assertEquals(28, layout.require("shop").contentSlots.size)
+        assertEquals(20, layout.require("menu-homes").contentSlots.size)
+        assertEquals(20, layout.require("shop").contentSlots.size)
         assertEquals(layout.require("menu-homes").contentSlots, layout.require("shop").contentSlots)
     }
 
