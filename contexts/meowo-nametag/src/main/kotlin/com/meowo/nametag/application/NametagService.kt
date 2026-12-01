@@ -53,6 +53,7 @@ import java.util.concurrent.ConcurrentHashMap
 class NametagService(
     private val settings: NametagSettings,
     private val guard: AfkGuard = AfkGuard(),
+    private val onApply: (Player) -> Unit = {},
     /**
      * Whether the player currently has a live focus session.
      *
@@ -184,6 +185,7 @@ class NametagService(
         teams.forEach { (other, team) -> if (other != state) team?.removeEntry(player.name) }
         target?.addEntry(player.name)
         applied[player.uniqueId] = state
+        onApply(player)
         if (afk) { guard.engage(player); guard.clearMobTargets(player) } else guard.release(player)
     }
 

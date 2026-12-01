@@ -63,6 +63,12 @@ class ConfigSyncTest {
             rows: 6
             buttons:
               10: { icon: STONE, name: "矿脉", action: "mine" }
+          menu-settings:
+            title: "我的设置"
+            rows: 6
+            chrome: false
+            buttons:
+              22: { icon: PINK_DYE, name: menu-gender-female, action: "meowo menu gender female" }
     """.trimIndent()
 
     @Test fun `the operator's layout file is brought up to the shipped version`() {
@@ -76,6 +82,11 @@ class ConfigSyncTest {
         // The operator's own screen survives untouched.
         assertEquals("我的菜单", merged.getString("screens.menu.title"), "the operator's title must survive")
         assertEquals("mine", merged.getString("screens.menu.buttons.10.action"))
+        assertEquals("我的设置", merged.getString("screens.menu-settings.title"))
+        assertEquals(setOf("22"), merged.getConfigurationSection("screens.menu-settings.buttons")!!.getKeys(false))
+        assertFalse(merged.isSet("screens.menu-settings.atlas-color"))
+        assertEquals("meowo menu mail", merged.getString("screens.menu-overview.buttons.51.action"))
+        assertEquals("meowo menu share {section}", merged.getString("screens.menu-help.buttons.49.action"))
         // And the shipped layout arrives around it.
         assertTrue(
             merged.getConfigurationSection("screens.pomodoro") != null,

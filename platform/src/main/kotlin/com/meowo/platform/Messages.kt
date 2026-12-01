@@ -184,8 +184,25 @@ class Messages(private val plugin: JavaPlugin) {
         return PLACEHOLDER.replace(template) { match ->
             // `{12}` is placeholder twelve, not placeholder one followed by "2".
             val index = match.groupValues[1].toIntOrNull()
-            args.getOrNull(index ?: -1)?.toString() ?: match.value
+            args.getOrNull(index ?: -1)?.let { argument(it) } ?: match.value
         }
+    }
+
+    /**
+     * One argument, as text that is **safe to put inside a legacy string**.
+     *
+     * The language bundle is deserialised with the legacy `§` reader, so a `§` inside an argument would
+     * be read as a colour code — and an argument is usually something a player wrote: a home name, a
+     * mailbox body, a nickname. A player who typed `§c§lADMIN` in a letter would be shown their own
+     * message in red bold, in the server's own voice.
+     *
+     * The template keeps its codes; the argument loses the marker. That is the same split
+     * [com.meowo.platform.ChatLine] makes between a language string and a player's words: the code is a
+     * property of the template, never of the data that fills it.
+     */
+    private fun argument(value: Any): String = when (value) {
+        is String -> value.replace(SECTION.toString(), "")
+        else -> value.toString()
     }
 
     /** Text in [defaultLocale]. Use only where no recipient exists, such as log lines. */
@@ -365,9 +382,10 @@ class Messages(private val plugin: JavaPlugin) {
         origin: LineOrigin? = null,
         /** The rendered text stored with the record; defaults to the flattened line. */
         text: String? = null,
+        nickname: String? = null,
     ) = deliver(
         sender,
-        ChatLine.private(from, to, delivered, body, replyCommand, anchorCode, anchorHover, refCode, refHover),
+        ChatLine.private(from, to, delivered, body, replyCommand, anchorCode, anchorHover, refCode, refHover, nickname),
         // A line that already carries a code has **already been recorded**: the chat context mints
         // the code where the record is written, and hands the same code to both sides of the
         // conversation so they point at one row. Stamping it again here would write a **second
@@ -505,6 +523,9 @@ class Messages(private val plugin: JavaPlugin) {
     fun actionLine(vararg actions: Component): Component = actionLine(null, *actions)
     private companion object {
         val LEGACY_COLOR = Regex("§[0-9A-FK-ORa-fk-orxX]")
+
+        /** The legacy colour marker. An argument never carries one; see [argument]. */
+        const val SECTION = '§'
 
         /**
          * `{0}`, `{1}`, … — the shape a language value will fill in.

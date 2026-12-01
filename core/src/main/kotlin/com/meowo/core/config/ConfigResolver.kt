@@ -66,6 +66,15 @@ class ConfigResolver(
     var useOperator: Boolean = true
         internal set
 
+    /**
+     * Values that replace the operator's own, one key at a time.
+     *
+     * This is how [guard] repairs a single broken key without throwing the rest of the section away:
+     * the key is put back to its shipped default here, and every later read of that path sees the
+     * default rather than what the operator wrote. The map is empty for a healthy file.
+     */
+    private val repairs = mutableMapOf<String, Any>()
+
     // ────────────────────────────────────────────────────────────────────────────
     // The parts of the contract that are about *this* plugin, not about YAML
     // ────────────────────────────────────────────────────────────────────────────
@@ -134,6 +143,7 @@ class ConfigResolver(
             }
         }
         if (useOperator && operator != null) {
+            repairs[path]?.let { return it }
             operator.get(path)?.let { return it }
             // A renamed key still works. The old name is honoured only when the new name is
             // absent, so a file that already has both uses the new one.
@@ -336,9 +346,16 @@ class ConfigResolver(
      * owns it, next to the rule it enforces. This method does not duplicate a single range; it
      * only catches the failure and rebuilds that one option from the shipped default.
      *
-     * The rebuild reads the **shipped** default for every key the option uses, so an option whose
-     * value was `spawn.warmup-seconds: 999` comes back as the shipped `3` while
-     * `spawn.cooldown-seconds` keeps whatever the operator set.
+     * The repair is **per key**, not per section. An option whose value was
+     * `spawn.warmup-seconds: 999` comes back as the shipped `3` while `spawn.cooldown-seconds`
+     * keeps whatever the operator set — which is what this method has always claimed to do, and what
+     * it did not do: the old repair threw the whole section away, so one wrong number silently reset
+     * every other number next to it.
+     *
+     * How the culprit is found: the keys the operator actually changed inside this section are tried
+     * one at a time, each restored to the shipped default, until the option builds. One key that was
+     * not the problem is restored along the way only when no single key fixes it on its own, and the
+     * operator is told exactly which keys were reset.
      *
      * If the shipped default is *itself* invalid, the file in the jar is broken — that is a
      * build defect, not an operator mistake, and it is raised loudly rather than papered over.
@@ -351,6 +368,41 @@ class ConfigResolver(
         } catch (error: java.time.DateTimeException) {
             issues += ConfigIssue(section, ConfigIssue.Kind.WRONG_TYPE, error.message ?: "不是合法的时间/时区")
         }
+
+        // The narrow repair: restore only the keys that have to change for the option to build.
+        val candidates = changedByOperator(section)
+        for (key in candidates) {
+            shipped.get(key)?.let { repairs[key] = it }
+            val repaired = attempt(build)
+            if (repaired != null) {
+                issues += ConfigIssue(
+                    section,
+                    ConfigIssue.Kind.OUT_OF_RANGE,
+                    "已把 $key 恢复为默认值，其余设置保持不变",
+                )
+                return repaired
+            }
+            repairs.remove(key)
+        }
+
+        // Two keys can be wrong together (a warm-up longer than the cooldown). Only when no single
+        // key is enough are they restored one by one, cumulatively.
+        for (key in candidates) {
+            shipped.get(key)?.let { repairs[key] = it }
+            val repaired = attempt(build)
+            if (repaired != null) {
+                issues += ConfigIssue(
+                    section,
+                    ConfigIssue.Kind.OUT_OF_RANGE,
+                    "已把 ${repairs.keys.sorted().joinToString("、")} 恢复为默认值，其余设置保持不变",
+                )
+                return repaired
+            }
+        }
+
+        // Nothing narrower worked: fall back to the whole section, and say so.
+        repairs.keys.filter { it == section || it.startsWith("$section.") }.forEach { repairs.remove(it) }
+        issues += ConfigIssue(section, ConfigIssue.Kind.OUT_OF_RANGE, "这一段配置无法修复，已整体恢复为默认值")
         val previous = useOperator
         useOperator = false
         try {
@@ -363,6 +415,44 @@ class ConfigResolver(
         } finally {
             useOperator = previous
         }
+    }
+
+    /**
+     * Builds the option, or answers null when the values still do not make sense.
+     *
+     * The exceptions the option's own validation throws are exactly the two the guard repairs, so
+     * they are caught here and nowhere else.
+     */
+    private fun <T> attempt(build: () -> T): T? = try {
+        build()
+    } catch (error: IllegalArgumentException) {
+        null
+    } catch (error: java.time.DateTimeException) {
+        null
+    }
+
+    /**
+     * The keys inside [section] the operator actually changed.
+     *
+     * "Changed" means the operator's value differs from the shipped one: a key the operator never
+     * touched is not a suspect, and a key the operator set to the shipped value is not a suspect
+     * either — it cannot be what broke the option.
+     */
+    private fun changedByOperator(section: String): List<String> {
+        val op = operator ?: return emptyList()
+        val ours = shipped.getConfigurationSection(section)
+        if (ours != null) {
+            return ours.getKeys(true).map { "$section.$it" }.filter { path ->
+                val theirs = op.get(path) ?: return@filter false
+                val mine = shipped.get(path) ?: return@filter false
+                if (theirs is ConfigurationSection || mine is ConfigurationSection) return@filter false
+                theirs.toString() != mine.toString()
+            }
+        }
+        val theirs = op.get(section) ?: return emptyList()
+        val mine = shipped.get(section) ?: return emptyList()
+        if (theirs is ConfigurationSection || mine is ConfigurationSection) return emptyList()
+        return if (theirs.toString() != mine.toString()) listOf(section) else emptyList()
     }
 
     // ────────────────────────────────────────────────────────────────────────────

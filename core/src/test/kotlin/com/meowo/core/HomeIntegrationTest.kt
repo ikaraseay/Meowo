@@ -88,15 +88,31 @@ class HomeIntegrationTest {
         while(!condition()) { assertTrue(System.nanoTime()<deadline,"Home operation timed out");Thread.sleep(5);server.scheduler.performTicks(1) }
     }
     private fun click(slot:Int,right:Boolean=false) { ui.click(slot,right);server.scheduler.performTicks(1) }
+
+    /**
+     * The cells of the map the home screens use.
+     *
+     * Named so a failure says which function moved rather than which integer did.
+     */
+    private companion object {
+        const val CONFIRM_YES = 53
+        const val CELL_COLOR = 25
+        const val CELL_BAR_ICON = 32
+        const val CELL_MENU_ICON = 30
+        const val CELL_VISIBLE = 34
+        const val COLOR_SEVENTH = 16
+        const val BAR_BOWTIE = 23
+        const val MENU_ICON_BELL = 15
+    }
     private fun stand(x:Double,y:Double,z:Double) {
         val world=player.world;world.getBlockAt(kotlin.math.floor(x).toInt(),kotlin.math.floor(y).toInt()-1,kotlin.math.floor(z).toInt()).type=Material.STONE
         player.teleport(Location(world,x,y,z));world.getChunkAt(kotlin.math.floor(x).toInt() shr 4,kotlin.math.floor(z).toInt() shr 4)
     }
     private fun create(slot:Int=1) {
-        ui.page=null;command("gui","set",slot.toString());pump { ui.page?.title=="确认家园操作" };click(11)
+        ui.page=null;command("gui","set",slot.toString());pump { ui.page?.title=="确认家园操作" };click(CONFIRM_YES)
         pump { context.homes(player.uniqueId).any { it.slot==slot } && ui.page?.title?.startsWith("编辑")==true }
     }
-    private fun begin() { command("gui","1");click(11);pump { player.getPotionEffect(PotionEffectType.DARKNESS)!=null } }
+    private fun begin() { command("gui","1");click(CONFIRM_YES);pump { player.getPotionEffect(PotionEffectType.DARKNESS)!=null } }
     @Test fun `new homes default to bowtie and capacity follows explicit permissions`() {
         assertEquals(10,context.capacity(player.uniqueId))
         val attachment=player.addAttachment(plugin,"meowo.home.limit.40",true)
@@ -116,13 +132,13 @@ class HomeIntegrationTest {
         create();assertEquals(BigDecimal("9500.00"),balance());assertEquals(BigDecimal("500.00"),settlement().treasury().await())
         assertTrue(packets.any { it.first=="track" && it.second.slot==1 })
         command("rename","1","樱花之家");pump { context.homes(player.uniqueId)[0].name=="樱花之家" }
-        click(12);click(16);pump { context.homes(player.uniqueId)[0].color==Home.COLORS.getValue("pink") }
-        click(14);click(15);pump { context.homes(player.uniqueId)[0].style=="bowtie" && ui.page?.title?.startsWith("编辑")==true }
-        click(15);click(15);pump { context.homes(player.uniqueId)[0].item=="BELL" }
-        click(13);pump { !context.homes(player.uniqueId)[0].visible };assertTrue(packets.any { it.first=="untrack" })
+        click(CELL_COLOR);click(COLOR_SEVENTH);pump { context.homes(player.uniqueId)[0].color==Home.COLORS.getValue("pink") }
+        click(CELL_BAR_ICON);click(BAR_BOWTIE);pump { context.homes(player.uniqueId)[0].style=="bowtie" && ui.page?.title?.startsWith("编辑")==true }
+        click(CELL_MENU_ICON);click(MENU_ICON_BELL);pump { context.homes(player.uniqueId)[0].item=="BELL" }
+        click(CELL_VISIBLE);pump { !context.homes(player.uniqueId)[0].visible };assertTrue(packets.any { it.first=="untrack" })
         assertEquals(BigDecimal("9500.00"),balance());context.close();start()
         val saved=context.homes(player.uniqueId).single();assertEquals("樱花之家",saved.name);assertEquals("bowtie",saved.style);assertFalse(saved.visible)
-        stand(40.5,65.0,40.5);ui.page=null;command("gui","set","1");pump { ui.page?.title=="确认家园操作" };click(11)
+        stand(40.5,65.0,40.5);ui.page=null;command("gui","set","1");pump { ui.page?.title=="确认家园操作" };click(CONFIRM_YES)
         pump { context.homes(player.uniqueId).single().x==40.5 }
         assertEquals(BigDecimal("9025.00"),balance());assertEquals(BigDecimal("975.00"),settlement().treasury().await())
     }
@@ -146,7 +162,7 @@ class HomeIntegrationTest {
     @Test fun `blocked move unsafe home and explicit cancellation do not consume fee`() {
         create();stand(20.5,65.0,20.5);success=false;begin();server.scheduler.performTicks(60);pump { balance()==BigDecimal("9500.00") };assertEquals(1,moved)
         player.removePotionEffect(PotionEffectType.DARKNESS);success=true;begin();command("cancel");pump { balance()==BigDecimal("9500.00") };server.scheduler.performTicks(60);assertEquals(1,moved)
-        player.world.getBlockAt(0,65,0).type=Material.LAVA;command("gui","1");click(11);server.scheduler.performTicks(5)
+        player.world.getBlockAt(0,65,0).type=Material.LAVA;command("gui","1");click(CONFIRM_YES);server.scheduler.performTicks(5)
         assertEquals(BigDecimal("9500.00"),balance());assertEquals(BigDecimal("500.00"),settlement().treasury().await())
     }
     @Test fun `a typed home command quotes the price in chat and needs a second identical command`() {
@@ -189,7 +205,7 @@ class HomeIntegrationTest {
         assertEquals(10,context.homes(player.uniqueId).size)
     }
     @Test fun `insufficient balance and permission revocation prevent creation`() {
-        balanceApi().setBalance(player.uniqueId,BigDecimal("99")).await();command("gui","set","1");pump { ui.page?.title=="确认家园操作" };click(11);server.scheduler.performTicks(20)
+        balanceApi().setBalance(player.uniqueId,BigDecimal("99")).await();command("gui","set","1");pump { ui.page?.title=="确认家园操作" };click(CONFIRM_YES);server.scheduler.performTicks(20)
         assertEquals(BigDecimal("99.00"),balance());assertTrue(context.homes(player.uniqueId).isEmpty());assertEquals(BigDecimal("0.00"),settlement().treasury().await())
         val attachment=player.addAttachment(plugin,"meowo.home",false);command("gui");assertTrue(context.homes(player.uniqueId).isEmpty());attachment.remove()
     }
@@ -219,7 +235,7 @@ class HomeIntegrationTest {
             host.commands.onCommand(player,plugin.getCommand("meowo")!!,"meowo",arrayOf("tpa",accepter.name))
             host.commands.onCommand(accepter,plugin.getCommand("meowo")!!,"meowo",arrayOf("tpa","accept",player.name))
             pump { balance()==BigDecimal("9490.50") }
-            command("gui","1");click(11);server.scheduler.performTicks(5)
+            command("gui","1");click(CONFIRM_YES);server.scheduler.performTicks(5)
             assertEquals(BigDecimal("9490.50"),balance());assertEquals(0,moved)
         } finally { tpa.close() }
         assertEquals(BigDecimal("9500.00"),balance())
@@ -238,13 +254,13 @@ class HomeIntegrationTest {
         player.world.getBlockAt(0,64,0).type=Material.AIR
         drain(player)
 
-        command("gui","1");click(11);server.scheduler.performTicks(10)
+        command("gui","1");click(CONFIRM_YES);server.scheduler.performTicks(10)
 
         assertEquals(BigDecimal("9500.00"),balance(),"a refused trip must not charge")
         assertEquals(0,moved,"and must not move the player either")
         assertTrue(spoken(player).contains("落点不安全"),"and it has to say why: ${spoken(player)}")
 
-        command("gui","1","force");click(11);pump { moved==1 }
+        command("gui","1","force");click(CONFIRM_YES);pump { moved==1 }
 
         assertEquals(0.5,player.location.x);assertEquals(65.0,player.location.y)
         assertEquals(BigDecimal("9400.00"),balance(),"a forced trip costs the same as a normal one")
@@ -291,7 +307,7 @@ class HomeIntegrationTest {
     server.scheduler.performTicks(60);pump { moved==1 }
     assertEquals(1,released,"a finished flight gives its column back")
 
-    command("gui","1");click(11);pump { player.getPotionEffect(PotionEffectType.DARKNESS)!=null }
+    command("gui","1");click(CONFIRM_YES);pump { player.getPotionEffect(PotionEffectType.DARKNESS)!=null }
     command("cancel");server.scheduler.performTicks(5)
     assertEquals(2,held);assertEquals(2,released,"and so does a cancelled one")
 }
@@ -416,7 +432,7 @@ class HomeIntegrationTest {
         val boss=admin();stand(boss,160.5,65.0,160.5)
         balanceApi().setBalance(boss.uniqueId,BigDecimal("10000")).await()
 
-        ui.page=null;commandAs(boss,"gui","set","5");pump { ui.page?.title=="确认家园操作" };click(11)
+        ui.page=null;commandAs(boss,"gui","set","5");pump { ui.page?.title=="确认家园操作" };click(CONFIRM_YES)
 
         pump { context.homes(boss.uniqueId).any { it.slot==5 } }
         val home=context.homes(boss.uniqueId).single { it.slot==5 }

@@ -72,7 +72,11 @@ class ChatContext(
         // A /reload never fires PlayerJoinEvent for the people already on the server, so without this
         // their retention clock would only be set the next time they log in — and a quiet regular
         // could be pruned by a rule meant to protect them.
-        Bukkit.getOnlinePlayers().forEach { service.journal().noteLogin(it.uniqueId) }
+        Bukkit.getOnlinePlayers().forEach {
+            service.journal().noteLogin(it.uniqueId)
+            service.nicknames.load(it)
+        }
+        resources += service.nicknames
         resources += service.journal().install()
         resources += service.installSpeakerCards()
         resources += service.registerServices()
@@ -184,6 +188,7 @@ class ChatContext(
                 // The record is written **before** the renderer runs, so the code the reader sees is
                 // the code that was stored. A renderer that minted one would do it again per viewer.
                 val record = service.recordPublished(message, event.player.name)
+                val nickname = service.nicknames.display(message.player, record.author)
                 // **Viewer-aware**: the profile card is language, and language is per viewer. A
                 // viewer-unaware renderer would hand an English player the server default bundle,
                 // which is how a Chinese card used to follow them around the whole server.
@@ -203,6 +208,7 @@ class ChatContext(
                             replyCommand = if (mine) "" else ChatLine.replyCommand(source.name, record.code),
                             refCode = service.journal().refCode(record),
                             refHover = service.journal().refHover(player, record),
+                            nickname = nickname,
                         )
                     },
                 )
@@ -256,6 +262,7 @@ class ChatContext(
      * Costs one map write and a queued task; see [ChatJournal.noteLogin].
      */
     @EventHandler fun join(event: PlayerJoinEvent) {
+        service.nicknames.load(event.player)
         service.journal().noteLogin(event.player.uniqueId)
         // The mailbox is re-hydrated **here**, not only at start-up. The store is the authority and
         // the in-memory box is a cache of it, so a box has to be refilled whenever the player is
@@ -265,7 +272,10 @@ class ChatContext(
         service.onJoin(event.player.uniqueId)
     }
 
-    @EventHandler fun quit(event: PlayerQuitEvent) = service.forget(event.player.uniqueId)
+    @EventHandler fun quit(event: PlayerQuitEvent) {
+        service.nicknames.forget(event.player.uniqueId)
+        service.forget(event.player.uniqueId)
+    }
 
     override fun close() {
         active.set(false)

@@ -1,6 +1,8 @@
 package com.meowo.nametag
 
 import com.meowo.api.FocusAPI
+import com.meowo.api.PlayerGender
+import com.meowo.api.PlayerGenderAPI
 import com.meowo.nametag.application.NametagService
 import com.meowo.nametag.domain.NametagState
 import com.meowo.platform.*
@@ -12,6 +14,10 @@ import org.bukkit.event.*
 import org.bukkit.event.entity.EntityDamageEvent
 import io.papermc.paper.event.entity.EntityKnockbackEvent
 import io.papermc.paper.event.player.AsyncChatEvent
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.TextColor
+import org.bukkit.NamespacedKey
+import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.ServicePriority
 import org.bukkit.event.player.PlayerAnimationEvent
 import org.bukkit.event.player.PlayerItemConsumeEvent
@@ -53,23 +59,31 @@ class NametagContext(
      * pomodoro comes up, and disappears again when it goes away.
      */
     private val focus: () -> FocusAPI? = { Bukkit.getServicesManager().load(FocusAPI::class.java) },
-) : Context, Listener {
+) : Context, Listener, PlayerGenderAPI {
     override val id = "nametag"
     private val active = AtomicBoolean(false)
     private lateinit var service: NametagService
     private var sweep: BukkitTask? = null
     private val resources = mutableListOf<AutoCloseable>()
+    private val genderKey = NamespacedKey(host.plugin, "tab-gender")
+    private data class TabName(val original: Component, val decorated: Component)
+    private val tabNames = mutableMapOf<UUID, TabName>()
 
     override fun start() {
-        service = NametagService(settings) { id -> focus()?.isStudying(id) ?: false }
+        service = NametagService(settings, onApply = ::refreshTabName) { id -> focus()?.isStudying(id) ?: false }
         active.set(true)
         Bukkit.getPluginManager().registerEvents(this, host.plugin)
-        resources += AutoCloseable { HandlerList.unregisterAll(this) }
+        Bukkit.getServicesManager().register(PlayerGenderAPI::class.java, this, host.plugin, ServicePriority.Normal)
+        resources += AutoCloseable {
+            HandlerList.unregisterAll(this)
+            Bukkit.getServicesManager().unregister(PlayerGenderAPI::class.java, this)
+        }
         resources += host.commands.register("afk", "nametag", object : Route {
             override val permission = "meowo.nametag.afk"
             override fun execute(sender: CommandSender, args: List<String>) = toggleAfk(sender)
         })
         scoreboard()?.let { service.install(it) }
+        Bukkit.getOnlinePlayers().forEach(::refreshTabName)
         if (settings.enabled) {
             val now = System.currentTimeMillis()
             Bukkit.getOnlinePlayers().forEach {
@@ -85,6 +99,43 @@ class NametagContext(
                 host.plugin, Runnable { if (active.get()) { service.sweep(System.currentTimeMillis()); refreshTitles() } },
                 settings.checkIntervalSeconds * 20L, settings.checkIntervalSeconds * 20L,
             )
+        }
+    }
+
+    override fun genderOf(player: UUID): PlayerGender =
+        Bukkit.getPlayer(player)?.persistentDataContainer?.get(genderKey, PersistentDataType.STRING)
+            ?.let { value -> PlayerGender.entries.firstOrNull { it.name == value } } ?: PlayerGender.NONE
+
+    override fun setGender(player: UUID, gender: PlayerGender) {
+        val online = Bukkit.getPlayer(player) ?: return
+        if (gender == PlayerGender.NONE) online.persistentDataContainer.remove(genderKey)
+        else online.persistentDataContainer.set(genderKey, PersistentDataType.STRING, gender.name)
+        refreshTabName(online)
+    }
+
+    private fun refreshTabName(player: Player) {
+        val color = when (genderOf(player.uniqueId)) {
+            PlayerGender.MALE -> TextColor.color(0x67B7FF)
+            PlayerGender.FEMALE -> TextColor.color(0xFF91C6)
+            PlayerGender.NONE -> TextColor.color(0xC9ADF5)
+        }
+        val current = player.playerListName()
+        val original = tabNames[player.uniqueId]?.takeIf { it.decorated == current }?.original ?: current
+        val vanilla = Component.text(player.name)
+        val team = player.scoreboard.getEntryTeam(player.name)
+        val name = if (original == vanilla && team != null) {
+            val teamColor = if (team.hasColor()) team.color() else null
+            Component.empty().color(teamColor).append(team.prefix()).append(vanilla).append(team.suffix())
+        } else original
+        val decorated = Component.text().append(Component.text(" ☆ ", color)).append(name).build()
+        if (decorated != current) player.playerListName(decorated)
+        tabNames[player.uniqueId] = TabName(original, decorated)
+    }
+
+    private fun restoreTabName(player: Player) {
+        val previous = tabNames.remove(player.uniqueId) ?: return
+        if (player.playerListName() == previous.decorated) {
+            player.playerListName(previous.original.takeUnless { it == Component.text(player.name) })
         }
     }
 
@@ -123,6 +174,7 @@ class NametagContext(
         service.apply(event.player, state)
         // Record it, so the first sweep does not re-apply and spam a second team change.
         service.markApplied(event.player.uniqueId, state)
+        refreshTabName(event.player)
     }
 
     /**
@@ -203,12 +255,16 @@ class NametagContext(
     }
 
     /** Saying anything counts. */
-    @EventHandler fun chat(event: AsyncChatEvent) = activity(event.player)
+    @EventHandler fun chat(event: AsyncChatEvent) {
+        val player = event.player
+        host.mainThread({ active.get() && player.isOnline }) { activity(player) }
+    }
 
     @EventHandler fun quit(event: PlayerQuitEvent) {
         // The player is going away, but the team entry is server-side state and must be removed so a
         // reconnect never inherits a stale marker.
         service.forget(event.player, reset = true)
+        restoreTabName(event.player)
     }
 
     private companion object {
@@ -222,7 +278,10 @@ class NametagContext(
         sweep?.cancel(); sweep = null
         if (::service.isInitialized) {
             // Leaving players must not keep a marker that points at a disabled context.
-            Bukkit.getOnlinePlayers().forEach { service.forget(it, reset = true) }
+            Bukkit.getOnlinePlayers().forEach {
+                restoreTabName(it)
+                service.forget(it, reset = true)
+            }
             service.forgetAll()
             service.uninstall()
         }

@@ -97,6 +97,7 @@ object UILoader {
                     actionShift = actionShift,
                     permission = entry.getString("permission") ?: "",
                     color = if (entry.isSet("color")) entry.getInt("color") else null,
+                    requiresRoute = entry.getString("requires-route"),
                 )
             }
         }
@@ -106,6 +107,23 @@ object UILoader {
             require(slot in 0 until limit) {
                 "screen '$id': content slot $slot does not fit a $rows-row menu (slots 0..${limit - 1})"
             }
+        }
+
+        val layout = when (val declared = section.getString("layout")?.lowercase()) {
+            null, "legacy" -> ScreenLayout.LEGACY
+            "atlas" -> ScreenLayout.ATLAS
+            else -> invalid("screen '$id': layout must be 'atlas' or 'legacy', got '$declared'")
+        }
+
+        // The two cells the renderer needs to know about, so that "where is the landmark" and "where is
+        // the readout" are facts of the file rather than numbers written down in the code.
+        val landmarkSlot = section.getInt("landmark-slot", DEFAULT_LANDMARK_SLOT)
+        require(landmarkSlot in 0 until limit) {
+            "screen '$id': landmark-slot $landmarkSlot does not fit a $rows-row menu (slots 0..${limit - 1})"
+        }
+        val statusSlot = section.getInt("status-slot", DEFAULT_STATUS_SLOT)
+        require(statusSlot in 0 until limit) {
+            "screen '$id': status-slot $statusSlot does not fit a $rows-row menu (slots 0..${limit - 1})"
         }
 
         return UIScreen(
@@ -118,8 +136,11 @@ object UILoader {
             railLore = section.getString("rail.lore") ?: "",
             plinthName = section.getString("plinth.name") ?: "",
             plinthLore = section.getString("plinth.lore") ?: "",
-            // On by default: the colonnade is the house style, and a screen has to ask not to have it.
-            pillars = section.getBoolean("pillars", true),
+            chrome = section.getBoolean("chrome", true),
+            layout = layout,
+            landmarkSlot = landmarkSlot,
+            statusSlot = statusSlot,
+            atlasColor = if (section.isSet("atlas-color")) section.getInt("atlas-color") else null,
         )
     }
 }

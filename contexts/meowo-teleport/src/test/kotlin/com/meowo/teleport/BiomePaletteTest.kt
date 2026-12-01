@@ -1,5 +1,6 @@
 package com.meowo.teleport
 
+import com.meowo.platform.BiomePalette
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Assertions.*
 

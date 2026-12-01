@@ -26,10 +26,10 @@ previous="${2:-}"
 repo="${GITHUB_REPOSITORY:-}"
 
 # The same rule the release workflow uses to decide between a pre-release and a stable one:
-# `0.x.y` is still finding its shape and `1.0.0-rc.1` names a pre-release outright.
+# a suffix (`26.0.1-rc.1`) names a pre-release outright.
 case "$version" in
-  0.*|*-*) prerelease=true ;;
-  *)       prerelease=false ;;
+  *-*) prerelease=true ;;
+  *)   prerelease=false ;;
 esac
 
 if [ -n "$previous" ]; then

@@ -84,10 +84,10 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           # The version says whether this build is the real thing, so the release does not have to
-          # be told twice. `0.x.y` is still finding its shape and `1.0.0-rc.1` names a pre-release
-          # outright: both go out as a GitHub pre-release, which keeps the "Latest release" badge
-          # for a build an operator is meant to install. Everything else is stable.
-          if [[ "$version" == 0.* || "$version" == *-* ]]; then
+          # be told twice. A suffix names a pre-release outright (`26.0.1-rc.1`): it goes out as a
+          # GitHub pre-release, which keeps the "Latest release" badge for a build an operator is
+          # meant to install. Everything else is stable.
+          if [[ "$version" == *-* ]]; then
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
           else
             echo "prerelease=false" >> "$GITHUB_OUTPUT"

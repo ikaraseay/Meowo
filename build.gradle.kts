@@ -14,7 +14,7 @@ plugins {
 /**
  * The version every module is built with.
  *
- * It is **not** written down here. The number lives in the release tag (`v1.2.3` → `1.2.3`), and
+ * It is **not** written down here. The number lives in the release tag (`v26.0.1` → `26.0.1`), and
  * the release workflow passes it in as `-PreleaseVersion=1.2.3`. A version written down in the build
  * file and a version written down in the tag are two facts that can disagree, and the way they
  * disagreed was quiet: the jar said `Meowo-1.0.0.jar` while the release was called `v1.2.0`, and
@@ -23,7 +23,7 @@ plugins {
  * So the tag is the single source, and this fallback is what a local build with no tag uses. It is
  * a **development** version, not a release: nothing publishes it.
  */
-val releaseVersion: String = providers.gradleProperty("releaseVersion").orElse("1.0.0").get()
+val releaseVersion: String = providers.gradleProperty("releaseVersion").orElse("26.0.1").get()
 
 subprojects {
     group = "com.meowo"

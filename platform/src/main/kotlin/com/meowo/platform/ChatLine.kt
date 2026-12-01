@@ -104,8 +104,9 @@ object ChatLine {
         refCode: String = "",
         /** What hovering [refCode] shows: the chain of messages it answers. */
         refHover: String = "",
+        nickname: String? = null,
     ): Component = join(
-        code(anchorCode, anchorHover), if (anchorCode.isBlank()) Component.empty() else space(),
+        leadingTag(anchorCode, anchorHover, nickname), if ((nickname ?: anchorCode).isBlank()) Component.empty() else space(),
         badge(), space(), from, space(), Component.text(ARROW, ARROW_COLOR), space(), to, space(),
         status(delivered), space(),
         // The reference and its trailing gap travel together: an unconditional space here left every
@@ -359,8 +360,9 @@ object ChatLine {
         refCode: String = "",
         /** What hovering [refCode] shows: the chain of messages it answers. */
         refHover: String = "",
+        nickname: String? = null,
     ): Component = join(
-        code(anchorCode, anchorHover), if (anchorCode.isBlank()) Component.empty() else space(),
+        leadingTag(anchorCode, anchorHover, nickname), if ((nickname ?: anchorCode).isBlank()) Component.empty() else space(),
         member(displayName, profile, msgCommand), space(),
         join(replyRef(refCode, refHover), if (refCode.isBlank()) Component.empty() else space()),
         clickable(body, replyCommand),
@@ -421,6 +423,14 @@ object ChatLine {
         if (code.isBlank()) return Component.empty()
         val text = Component.text("$PREFIX$code", CODE_COLOR)
         return if (hover.isBlank()) text else text.hoverEvent(HoverEvent.showText(plain(hover)))
+    }
+
+    private fun leadingTag(anchorCode: String, hover: String, nickname: String?): Component {
+        val label = nickname ?: anchorCode
+        if (label.isBlank()) return Component.empty()
+        val labelHover = if (nickname == null || anchorCode.isBlank()) hover
+            else listOf(hover, "$PREFIX$anchorCode").filter { it.isNotBlank() }.joinToString("\n")
+        return code(label, labelHover)
     }
 
     /**

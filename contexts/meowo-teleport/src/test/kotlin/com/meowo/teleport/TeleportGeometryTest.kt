@@ -1,5 +1,7 @@
 package com.meowo.teleport
 
+import com.meowo.platform.RuneInk
+import com.meowo.platform.TeleportGeometry
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Assertions.*
 import kotlin.math.*

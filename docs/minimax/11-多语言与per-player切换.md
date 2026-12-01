@@ -43,7 +43,7 @@ module=platform-bukkit,minecraft-i18n,basic-configuration,basic-submit-chain,min
 **自查方法**是看这个 properties，不是 `unzip -l`：
 
 ```bash
-unzip -p core/build/libs/Meowo-1.0.0.jar META-INF/taboolib/env.properties | grep module=
+unzip -p core/build/libs/Meowo-26.0.1.jar META-INF/taboolib/env.properties | grep module=
 ```
 
 > ⚠️ 首次启动会从 Maven Central / TabooLib 仓库下载这些模块，**离线部署需要预置

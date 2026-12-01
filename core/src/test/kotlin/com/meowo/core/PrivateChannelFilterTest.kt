@@ -10,6 +10,7 @@ import com.meowo.platform.PlatformHost
 import com.meowo.shared.event.EventBus
 import com.meowo.shared.lifecycle.ContextManager
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.event.ClickEvent
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.plugin.java.JavaPlugin
@@ -103,10 +104,12 @@ class PrivateChannelFilterTest {
 
     private fun drain(who: PlayerMock): List<String> = generateSequence { who.nextMessage() }.toList()
 
-    /** The reply code the sender's own copy carries; failing here beats skipping the test quietly. */
-    private fun code(sentToMe: String): String =
-        Regex("#[a-z0-9]+").find(sentToMe)?.value
-            ?: org.junit.jupiter.api.Assertions.fail<String>("the sender's own copy must carry a reply code: $sentToMe")
+    private fun replyCode(): String {
+        val commands = generateSequence { me.nextComponentMessage() }.flatMap { line -> leavesOf(listOf(line)).asSequence() }
+            .mapNotNull { it.clickEvent()?.takeIf { click -> click.action() == ClickEvent.Action.SUGGEST_COMMAND } }
+            .mapNotNull { (it.payload() as? ClickEvent.Payload.Text)?.value() }
+        return requireNotNull(commands.firstNotNullOfOrNull { Regex("#[a-z0-9]{4}\\b").find(it)?.value })
+    }
 
     /**
      * The larger of the two holes: a player-to-player whisper is the private channel players
@@ -147,8 +150,7 @@ class PrivateChannelFilterTest {
      */
     @Test fun `replying by code still delivers the message without the code`() {
         whisper("Bystander", "第一句话")
-        val mine = drain(me).joinToString("\n")
-        val code = code(mine)
+        val code = replyCode()
 
         drain(them)
         whisper("Bystander", "$code 第二句话")
@@ -163,7 +165,7 @@ class PrivateChannelFilterTest {
     /** A reference on its own is still refused rather than stored as an empty message. */
     @Test fun `a code with no words behind it is refused`() {
         whisper("Bystander", "第一句话")
-        val code = code(drain(me).joinToString("\n"))
+        val code = replyCode()
         drain(them)
         whisper("Bystander", code)
         val received = drain(them).joinToString("\n")

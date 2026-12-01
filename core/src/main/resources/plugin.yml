@@ -22,7 +22,7 @@ commands:
     description: Balance and economy operations
     usage: /eco balance [player]
   menu:
-    description: Open your wallet
+    description: Open the Meowo navigation menu
     usage: /menu
   render:
     description: Client-only entity rendering

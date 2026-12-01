@@ -69,6 +69,22 @@ fun ChatService.registerCommands(host: PlatformHost): AutoCloseable {
             override val permission = "meowo.chat.use"
             override fun execute(sender: CommandSender, args: List<String>) = mailbox(sender, messages)
         }),
+        host.commands.register("nickname", "chat", object : Route {
+            override val permission = "meowo.chat.use"
+            override fun execute(sender: CommandSender, args: List<String>) {
+                if (sender !is Player) {
+                    messages.send(sender, "player-only")
+                    return
+                }
+                when (args.firstOrNull()) {
+                    null -> nicknames.edit(sender)
+                    "set" -> if (args.size > 1) nicknames.save(sender, args.drop(1).joinToString(" "))
+                        else messages.send(sender, "chat-nickname-invalid")
+                    "reset" -> nicknames.save(sender, "")
+                    else -> messages.send(sender, "chat-nickname-invalid")
+                }
+            }
+        }),
         // The emoji list, and the only place TAB completion actually reaches a server: Paper's
         // suggestion packet belongs to the command box, not the chat box (see EmojiParser).
         host.commands.register("em", "chat", object : Route {
@@ -147,7 +163,6 @@ private fun ChatService.mailbox(sender: CommandSender, messages: Messages) {
     for (line in all) {
         // Each row is re-stamped on every listing: a mailbox is read whenever the player opens it, and
         // minting here means the code in this row is the code this listing recorded.
-        val reply = ChatLine.replyCommand(line.fromName, "")
         val record = journal().record(
             LineOrigin(LineOrigin.Kind.PLAYER, line.fromName, player.name),
             line.text,
@@ -164,7 +179,9 @@ private fun ChatService.mailbox(sender: CommandSender, messages: Messages) {
             com.meowo.platform.ChatLine.who(line.fromName, profileCardFor(player, line.fromName), ChatLine.msgCommand(line.fromName)),
             com.meowo.platform.ChatLine.receiver(player.name, profileCard(player, player.uniqueId)),
             delivered = !line.read,
-            com.meowo.platform.ChatLine.plain(line.text),
+            // A letter is a player's words, so it is rendered like a player's words: `§` in a mailbox
+            // body is a character, not a colour code. `plain` would have read it as one.
+            com.meowo.platform.ChatLine.body(line.text),
             replyCommand = ChatLine.replyCommand(line.fromName, record.code),
             anchorCode = record.code,
             anchorHover = journal().hoverText(player, record),
@@ -172,6 +189,7 @@ private fun ChatService.mailbox(sender: CommandSender, messages: Messages) {
             refHover = journal().refHover(player, record),
             origin = LineOrigin(LineOrigin.Kind.PLAYER, line.fromName, player.name),
             text = record.body,
+            nickname = line.nickname ?: nicknames.display(line.from, line.fromName),
         )
     }
     messages.send(sender, "mail-foot", pending)

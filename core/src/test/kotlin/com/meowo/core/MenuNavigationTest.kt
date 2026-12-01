@@ -54,8 +54,7 @@ class MenuNavigationTest {
 
             assertTrue(swap.isCancelled, "shift+F is the menu's keybind")
             assertNotNull(ui.page, "the menu must open")
-            // The homes entry sits in the heart, mirrored by the wallet at 24.
-            assertEquals(Material.WHITE_BED, ui.page!!.buttons[20]!!.item.type)
+            assertEquals(Material.WHITE_BED, ui.page!!.buttons[21]!!.item.type)
 
             // The last of three pages: the home sits at slot 65, which the paging maths must land on.
             menu.openHomes(player.uniqueId, 99)

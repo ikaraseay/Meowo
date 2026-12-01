@@ -9,6 +9,7 @@ import com.meowo.ui.UIButtons
 import com.meowo.ui.UICommand
 import com.meowo.ui.UILoader
 import com.meowo.ui.UIPaging
+import com.meowo.ui.ScreenLayout
 import com.meowo.ui.UIScreen
 import com.meowo.ui.UIText
 import net.kyori.adventure.text.format.NamedTextColor
@@ -109,18 +110,25 @@ class FakeUI(private val messages: Messages) : UIAPI {
     }
 
     override fun refresh(viewer: UUID, screen: String, overrides: Map<Int, UIAPI.UIElement>) {
+        if (this.viewer != viewer || current?.id != screen) return
         refreshes++
         // A repaint rewrites cells of the menu already open, so the screen and title stay as they were.
         this.overrides = this.overrides + overrides
-        draw(screen)
+        draw(screen, lastPage)
     }
 
     override fun confirm(viewer: UUID, title: String, detail: String, onYes: () -> Unit, onNo: () -> Unit) {
         opens++
         this.viewer = viewer
         this.bindings = UIBindings(onConfirm = onYes, onCancel = onNo, onBack = onNo)
-        this.overrides = layout.require(CONFIRM).buttons.values.associate { button ->
-            button.slot to UIAPI.UIElement(button.icon, button.name, listOf(detail), button.action, button.glint)
+        val confirmScreen = layout.require(CONFIRM)
+        this.overrides = confirmScreen.buttons.values.filter { button ->
+            button.action in setOf("@confirm", "@cancel") ||
+                (confirmScreen.layout == ScreenLayout.ATLAS && button.slot == confirmScreen.landmarkSlot)
+        }.associate { button ->
+            val isLandmark = button.slot == confirmScreen.landmarkSlot && confirmScreen.layout == ScreenLayout.ATLAS
+            val name = if (isLandmark) title else button.name
+            button.slot to UIAPI.UIElement(button.icon, name, listOf(detail) + button.lore, button.action, button.glint)
         }
         this.titleOverride = title
         this.elements = emptyList()
@@ -147,11 +155,14 @@ class FakeUI(private val messages: Messages) : UIAPI {
             when (action) {
                 "@close" -> bindings.onClose?.invoke()
                 "@back" -> bindings.onBack?.invoke()
-                "@main-menu" -> bindings.onMainMenu?.invoke()
+                "@main-menu" -> bindings.onMainMenu?.invoke() ?: viewer?.let { dispatch(it, "menu") }
                 "@confirm" -> bindings.onConfirm?.invoke()
                 "@cancel" -> bindings.onCancel?.invoke()
-                // The framework owns the page turns; nothing to dispatch in a recording double.
-                "@page-previous", "@page-next" -> Unit
+                "@page-previous", "@page-next" -> current?.let { screen ->
+                    val pages = UIPaging.pages(elements.size, screen.contentSlots.size)
+                    val step = if (action == "@page-previous") -1 else 1
+                    draw(screen.id, UIPaging.clamp(lastPage + step, pages))
+                }
             }
             return
         }
@@ -191,9 +202,11 @@ class FakeUI(private val messages: Messages) : UIAPI {
         lastScreen = screenId
 
         val cells = linkedMapOf<Int, Cell>()
-        MenuChrome.frame(screen.rows).forEach { (slot, chrome) -> cells[slot] = Cell(chrome, "", null, null) }
+        if (screen.chrome) {
+            MenuChrome.frame(screen.rows).forEach { (slot, chrome) -> cells[slot] = Cell(chrome, "", null, null) }
+        }
 
-        if (screen.rows == MenuChrome.ROW_RANGE.last) {
+        if (screen.chrome && screen.layout != ScreenLayout.ATLAS && screen.rows == MenuChrome.ROW_RANGE.last) {
             MenuChrome.PLINTH_SLOTS.filter { screen.button(it) == null }.forEach { slot ->
                 cells[slot] = Cell(plinth(screen, viewer), "@main-menu", null, null)
             }
@@ -202,15 +215,7 @@ class FakeUI(private val messages: Messages) : UIAPI {
             }
         }
 
-        // Head-row functions stand on the house pillar, exactly as the renderer draws them — unless the
-        // screen draws a shape of its own and says so.
-        if (screen.pillars) {
-            screen.buttons.values.filter { it.slot in MenuChrome.headSlots((1..7).toList()) }.forEach { button ->
-                MenuChrome.pillar(button.slot).forEach { (slot, shaft) -> cells[slot] = Cell(shaft, "", null, null) }
-            }
-        }
-
-        screen.contentSlots.forEach { slot -> cells[slot] = Cell(MenuChrome.socket(), "", null, null) }
+        if (screen.chrome) screen.contentSlots.forEach { slot -> cells[slot] = Cell(MenuChrome.socket(), "", null, null) }
         if (screen.isList) {
             val perPage = screen.contentSlots.size
             elements.drop(pageNumber * perPage).take(perPage).forEachIndexed { offset, element ->
@@ -230,7 +235,13 @@ class FakeUI(private val messages: Messages) : UIAPI {
             // cell says", so the config's action stays in place. That merge is [UIButtons.withActionFrom]'s,
             // the same one the renderer uses — dropping it would leave a cell that looks clickable and does
             // nothing, and a second copy of the rule is a second thing to get wrong.
-            val merged = UIButtons.withActionFrom(shown, button)
+            if (button.action == "@page-previous" && pageNumber == 0) return@forEach
+            val pages = UIPaging.pages(elements.size, screen.contentSlots.size)
+            if (button.action == "@page-next" && pageNumber + 1 >= pages) return@forEach
+            val element = UIButtons.withActionFrom(shown, button)
+            val merged = if (screen.isList && screen.layout == ScreenLayout.ATLAS && button.slot == screen.statusSlot) {
+                element.copy(lore = element.lore + messages.text(viewer, "menu-atlas-page", pageNumber + 1, pages))
+            } else element
             cells[button.slot] = Cell(
                 item(merged, viewer),
                 merged.action,

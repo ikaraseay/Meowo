@@ -201,6 +201,8 @@ object ConfigVersionMerger {
             if (child != null) {
                 val existing = if (into.isSet(key)) into.getConfigurationSection(key) else null
                 when {
+                    existing != null && prefix == "screens" &&
+                        child.isSet("atlas-color") && !existing.isSet("atlas-color") -> skipped += path
                     // The operator has a block where we now expect one: recurse, adding only what inside it
                     // is missing.
                     existing != null -> mergeSection(child, existing, path, added, skipped)

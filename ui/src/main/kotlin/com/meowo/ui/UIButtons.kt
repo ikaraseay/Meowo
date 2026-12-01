@@ -50,6 +50,7 @@ object UIButtons {
         actionRight = element.actionRight ?: button.actionRight,
         actionShift = element.actionShift ?: button.actionShift,
         permission = element.permission.ifBlank { button.permission },
+        color = element.color ?: button.color,
     )
 
     /**
@@ -123,6 +124,11 @@ class UIPageMemory {
      */
     fun resume(viewer: UUID, screen: String, requested: Int): Int =
         if (requested > 0) requested else (pages[viewer to screen] ?: 0)
+
+    /** Forgets one reader's pages, so a session does not outlive the player. */
+    fun clear(viewer: UUID) {
+        pages.keys.removeIf { it.first == viewer }
+    }
 
     fun clear() = pages.clear()
 }

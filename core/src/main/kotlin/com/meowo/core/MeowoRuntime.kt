@@ -67,6 +67,23 @@ class MeowoRuntime(
     private val routes = mutableListOf<AutoCloseable>()
 
     /**
+     * Which context needs which.
+     *
+     * Three contexts pay out of the wallet, so they cannot run without the economy. The rule used to be
+     * written down in three places — two "if economy is off, disable X" lines and one set of names in
+     * the reload reply — and the shop was missing from all of them: turning the economy off left the
+     * shop running with a wallet whose worker had been shut down, so `/sell` did nothing at all and
+     * said nothing either.
+     *
+     * One table now answers it, and the reload reply asks the same question the runtime asks.
+     */
+    private val REQUIRES: Map<String, Set<String>> = mapOf(
+        "teleport" to setOf("economy"),
+        "home" to setOf("economy"),
+        "shop" to setOf("economy"),
+    )
+
+    /**
      * The router and the live context list, read-only.
      *
      * Both exist for diagnostics, and for the one check that needs the two together: whether every
@@ -171,8 +188,9 @@ class MeowoRuntime(
                 reportConfigIssues(next)
                 messages.load(next.locale, next.languageMode)
                 applySettings(next)
-                // `shop` joins the two that need a wallet, so turning economy off takes it down with them.
-                messages.send(sender, if (contexts.ids() == (if ("economy" in next.contexts) next.contexts else next.contexts - setOf("teleport", "home", "shop"))) "reloaded" else "reload-partial")
+                // The contexts that need a wallet cannot stay up without it, so turning the economy off
+                // takes them down with it.
+                messages.send(sender, if (contexts.ids() == next.contexts - droppedByDependency(next.contexts)) "reloaded" else "reload-partial")
             } catch (e: Exception) { plugin.logger.log(Level.WARNING, "Reload rejected", e); messages.send(sender, "reload-failed") }
         })
         val command = requireNotNull(plugin.getCommand("meowo")) { "Missing meowo command in plugin.yml" }
@@ -265,8 +283,8 @@ class MeowoRuntime(
         // right call, but somebody has to decide what that key is now.
         if (result.skipped.isNotEmpty()) {
             plugin.logger.warning(
-                "$label: ${result.skipped.size} key(s) have a different shape than the shipped file and " +
-                    "were left exactly as they are, so their new sub-keys were not added: " +
+                "$label: ${result.skipped.size} key(s) use a different structure or an existing custom screen. " +
+                    "Preserved these entries as a unit: " +
                     result.skipped.take(8).joinToString(", ") + (if (result.skipped.size > 8) " …" else "") +
                     ". Compare them with the shipped $label.",
             )
@@ -297,6 +315,9 @@ class MeowoRuntime(
     private fun applySettings(next: GlobalConfig) {
         economyPolicy = next.economy
         host.currency = next.currency
+        // A context that needs a wallet cannot outlive the economy: it would keep a reference to a
+        // service whose worker has been shut down, and the player would get no answer at all.
+        droppedByDependency(next.contexts).forEach(contexts::disable)
         if (settings?.home != next.home || "economy" !in next.contexts || settings?.locale != next.locale || settings?.languageMode != next.languageMode || settings?.currency != next.currency) contexts.disable("home")
         // Teleport must stop before economy so every accepted reservation can be refunded.
         if (settings?.teleport != next.teleport || "economy" !in next.contexts) contexts.disable("teleport")
@@ -304,7 +325,6 @@ class MeowoRuntime(
         if (settings?.locale != next.locale || settings?.languageMode != next.languageMode || settings?.currency != next.currency ) contexts.disable("menu")
         if (settings?.renderLimit != next.renderLimit) contexts.disable("render")
         if (settings?.spawn != next.spawn) contexts.disable("spawn")
-        if (settings?.nametag != next.nametag) contexts.disable("nametag")
         if (settings?.mine != next.mine) contexts.disable("mine")
         if (settings?.nametag != next.nametag) contexts.disable("nametag")
         if (settings?.hat != next.hat) contexts.disable("hat")
@@ -342,6 +362,11 @@ class MeowoRuntime(
         if ("webapi" in next.contexts && !contexts.isEnabled("webapi")) contexts.enable(WebApiContext(host, next.webapi))
         settings = next
     }
+
+    /** The contexts the operator asked for that cannot run, because something they need is off. */
+    private fun droppedByDependency(requested: Set<String>): Set<String> =
+        requested.filter { id -> REQUIRES[id].orEmpty().any { it !in requested } }.toSet()
+
     @EventHandler fun join(event: PlayerJoinEvent) { events.publish(PlayerJoined(event.player.uniqueId)) }
     override fun close() {
         HandlerList.unregisterAll(this)

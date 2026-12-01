@@ -41,7 +41,7 @@ screens:
       45: { icon: BEDROCK, name: "主菜单", action: "@main-menu" }
 ```
 
-`@` 前缀是 `ui` 自己实现的内置动作（`@close` / `@back` / `@main-menu` / `@page-prev` / `@page-next`），不经过指令。
+`@` 前缀是 `ui` 自己实现的内置动作（`@close` / `@back` / `@main-menu` / `@page-previous` / `@page-next`），不经过指令。
 
 好处：**功能可改**（换成别的指令即可）、**图标可改**、**位置可改**，都不用改代码；模块之间只通过指令名耦合，符合"互不 import"的架构约束；玩家权限与指令一致，不会出现"菜单能点、指令不能跑"的错位。
 
@@ -67,7 +67,7 @@ action: "pomodoro start {index}"     # {index} 全列表下标，{name} 元素�
 
 ### 迁移中留下的既有配置
 
-菜单模块把布局从 `config.yml` 的 `menu.items` 移到 `ui.yml` 的 `screens.menu`。原先的两条"内建动作"（打开家园、读余额）本来就等价于指令，`/homes` 与 `/eco balance` 都已存在，所以整块行都能用 `action: "…"` 表达，不需要为它们发明新的动作类型。
+总菜单的入口是 `screens.menu-overview`。`menu-explore`、`menu-economy`、`menu-help`、`menu-settings` 使用同一组固定按钮。旧版 `screens.menu` 自定义会留在已有文件中。升级后可把旧按钮移到对应的新分页。`chrome: false` 可以关掉玻璃边框，家园、商店等子界面默认都画玻璃框。
 
 ### 按次打开的值表
 
@@ -106,26 +106,17 @@ interface UIAPI {
 
 ```yaml
 screens:
-  menu:            # 主菜单
+  menu-overview:   # 总菜单入口
+  menu-settings:   # 个人设置
   menu-homes:      # 家园总览（列表）
-  home-detail:     # 家园详情
-  pomodoro:        # 番茄钟柱殿
+  home-edit:       # 家园详情
+  pomodoro:        # 番茄钟
   pomodoro-gallery:  # 预设长廊（列表）
   pomodoro-editor:
   confirm:         # 通用确认页（标题/详情由调用方传入）
 ```
 
-也可拆成 `ui/*.yml` 每界面一份——`ui` 启动时读整个目录。**推荐拆分**：单文件改动冲突少，符合"分别并单独放置"。
-
-共有键（写在 `defaults` 节，界面可以覆盖）：
-
-```yaml
-defaults:
-  rows: 6
-  rail:                # 底行导航，所有界面共用一套语义
-    plinth: [45, 53]   # 基岩底座 → 回主菜单
-    glass: [46, 52]    # 玻璃 → 返回上一层 / 上一页
-```
+内置布局用 YAML 锚点复用公共按钮与文案。页面的 `layout: atlas` 表示它属于地图（`@back` 返回上一层，底栏显示页码），`atlas-color` 只是默认名称颜色，`landmark-slot` / `status-slot` 指定地标格与状态格，`requires-route` 可用于显隐依赖可选模块的按钮。具体位置见[玻璃地图](menu-atlas.md#6--9-槽位)。
 
 ## 迁移顺序
 

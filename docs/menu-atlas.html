@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meowo 玻璃地图</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.55 "PingFang SC", "Microsoft YaHei", sans-serif; }
+  button { font: inherit; }
+  .atlas {
+    --ink: #f5ecfc; --muted-ink: #c3b4d1; --accent-color: #d6b0ff;
+    background: #1d1929; color: var(--ink); border-radius: var(--radius, 12px);
+    padding: clamp(12px, 4vw, 30px); margin: 0 auto; max-width: 730px;
+  }
+  header { display: flex; align-items: end; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+  h1 { margin: 0; font-size: clamp(20px, 5vw, 34px); letter-spacing: .06em; }
+  header p { margin: 0; color: var(--muted-ink); font-size: 12px; }
+  .board {
+    display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 3px;
+    background: #17131f; padding: 6px; border: 1px solid #4a3d63;
+    box-shadow: inset 0 0 0 2px #2a2338, 0 4px #17131f;
+  }
+  /* Every cell is glass. The frame is purple glass, the map's surface is grey glass,
+     and a cell with an item in it is a function. Nothing else is decoration. */
+  .cell {
+    display: grid; place-items: center; position: relative; min-width: 0; padding: 0;
+    aspect-ratio: 1; border: 1px solid rgba(255,255,255,.07); background: rgba(126,124,150,.16);
+    color: var(--ink); box-shadow: inset 0 -2px rgba(0,0,0,.28);
+  }
+  .frame { background: rgba(150,101,196,.30); border-color: rgba(216,176,255,.28); }
+  .facet { background: rgba(196,86,164,.26); border-color: rgba(240,160,220,.22); }
+  .corner { background: rgba(226,140,190,.30); border-color: rgba(255,196,232,.30); }
+  button.cell { cursor: pointer; background: rgba(122,104,150,.30); box-shadow: inset 0 -3px rgba(0,0,0,.3); }
+  button.cell:hover, button.cell[data-current] { background: rgba(150,120,190,.42); border-color: var(--tile-color); }
+  button.cell[data-current]::after { position: absolute; content: ""; bottom: 0; left: 20%; right: 20%; height: 3px; background: var(--tile-color); }
+  :where(button):focus-visible { outline: 2px solid #fff1ad; outline-offset: 1px; z-index: 1; }
+  canvas { display: block; width: 65%; image-rendering: pixelated; pointer-events: none; }
+  .landmark canvas { width: 85%; }
+  .card {
+    display: flex; align-items: center; gap: 14px; min-height: 80px; margin-top: 15px;
+    background: rgba(120,104,150,.16); border-left: 3px solid var(--accent-color); padding: 9px 12px;
+  }
+  .card-title { flex: 0 0 clamp(70px, 21%, 130px); }
+  .card h2 { font-size: 15px; margin: 0; line-height: 1.4; }
+  .card p { margin: 0; color: var(--muted-ink); font-size: 13px; }
+  .card .hint { color: #ead0ff; }
+  .chat { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; color: var(--muted-ink); font-size: 13px; }
+  .chat[hidden] { display: none; }
+  .chat button { background: #3e3152; color: #e4ccff; border: 1px solid #8667ad; padding: 3px 8px; cursor: pointer; }
+  .board[hidden], .card[hidden], #reopen[hidden] { display: none; }
+  #reopen { background: #3e3152; color: var(--ink); border: 1px solid #8667ad; padding: 8px 12px; cursor: pointer; }
+</style>
+<main class="atlas">
+  <header>
+    <div><p>Meowo</p><h1>玻璃地图</h1></div>
+    <p id="location" aria-live="polite">总览</p>
+  </header>
+  <div id="board" class="board" aria-label="六行九列菜单"></div>
+  <button id="reopen" type="button" hidden>打开菜单</button>
+  <section class="card" aria-label="物品说明">
+    <div class="card-title"><h2 id="item-name"></h2></div>
+    <div><p id="description"></p><p class="hint" id="hint"></p></div>
+  </section>
+  <div id="chat" class="chat" hidden>
+    <span id="message" role="status"></span>
+    <button id="open-share" type="button">打開來看</button>
+  </div>
+</main>
+<script>
+  const palette = { violet: '#d6b0ff', aqua: '#9ee3da', gold: '#f2cb84', rose: '#edafb9', white: '#e9dfed', danger: '#ff9caa' };
+  const pixels = {
+    crystal: '...#..../..###.../.#####../.#######/.#######/..#####./...###../....#...',
+    compass: '..####../.##..##./##...###/#...#.##/##.#...#/###...##/.##..##./..####..',
+    gem: '..####../.######./########/##.###.#/.######./..####../...##.../........',
+    book: '.###.###/########/##.##.##/#.##.###/###.##.#/########/.######./....#...',
+    journal: '######../#....##./#.##.#.#/#....##./#.##.#../#....#../######../........',
+    paper: '.######./.#....#./.####.#./.#....#./.####.#./.#....#./.######./........',
+    settings: '..#...#./..#...#./#####.##/..#...#./..#...#./##.#####/..#...#./..#...#.',
+    bed: '......../.#....../.#.####./.######./########/########/##....##/........',
+    clock: '..####../.##..##./##.#..##/#..#...#/#..###.#/##....##/.##..##./..####..',
+    coin: '..####../.######./###..###/##.##.##/##.##.##/###..###/.######./..####..',
+    spawn: '...##.../..####../..####../...##.../.######./##....##/.######./........',
+    ingot: '......../......../...####./..######/.#######/########/.######./........',
+    bottle: '..####../..####../...##.../..####../.######./.###.##./.######./..####..',
+    chest: '......../.######./########/########/###..###/########/########/.######.',
+    shield: '########/#......#/######.#/#.######/########/.######./..####../...##...',
+    spyglass: '.....###/....####/...####./..####../.####.../####..../###...../........',
+    lantern: '...##.../..#..#../...##.../..####../..#..#../..#..#../..####../.######.',
+    tag: '....###./...#.#../..####../.####.../####..../###...../.#....../........',
+    dye: '......../...###../..#####./.######./.#######/.#######/..#####./........',
+    wing: '##....##/###..###/.##..##./.######./..####../...##.../......../........',
+    cube: '..####../.#....#./#.####.#/#.#..#.#/#.#..#.#/#.####.#/.#....#./..####..',
+    back: '...#..../..##..../.###..../#######./.###..#./..##..#./...#..../........',
+    left: '....##../...##.../..##..../.##...../..##..../...##.../....##../........',
+    right: '..##..../...##.../....##../.....##./....##../...##.../..##..../........',
+    share: '.....##./.....##./.##.#.../.###..../.##.#.../.....##./.....##./........',
+    close: '##....##/.##..##./..####../...##.../..####../.##..##./##....##/........'
+  };
+  const item = (name, icon, description, hint = '', target = '', color = '') =>
+    ({ name, icon, description, hint, target, color });
+  const open = (name, icon, description, target, color) => item(name, icon, description, `点击打开${name}`, target, color);
+  const homes = open('家园', 'bed', '查看已保存的地点和坐标。', 'homes', 'aqua');
+  const focus = open('番茄钟', 'clock', '开始专注或管理计时预设。', 'focus', 'violet');
+  const wallet = item('钱包', 'coin', '在聊天栏查看余额。', '点击查询余额', '', 'gold');
+  const spawn = item('回出生点', 'spawn', '传送至服务器出生点。', '点击发起传送', '', 'aqua');
+  const shop = open('商店', 'ingot', '查看矿物收购价并出售背包物品。', 'shop', 'gold');
+  const daily = item('每日奖励', 'bottle', '领取今日登录奖励。', '点击领取', '', 'gold');
+  const commands = item('常用命令', 'paper', '在聊天栏查看你有权限使用的命令。', '点击显示命令');
+  const mail = item('邮箱', 'paper', '在聊天栏查看离线私信。', '点击查看邮件');
+  const settings = open('个人设置', 'settings', '调整昵称、TAB 星标与角色选项。', 'settings', 'rose');
+  const pages = {
+    overview: { title: '总览', icon: 'crystal', color: 'violet', intro: '常用地点和工具都在这张地图上。', cells: { 21: homes, 23: focus, 25: wallet, 30: spawn, 32: shop, 34: daily } },
+    explore: { title: '探索', icon: 'compass', color: 'aqua', intro: '查看家园或回到出生点。', cells: { 21: homes, 23: spawn } },
+    economy: { title: '经济', icon: 'gem', color: 'gold', intro: '查询余额、查看收购价或领取奖励。', cells: { 21: wallet, 23: shop, 25: daily } },
+    help: { title: '帮助与规章', icon: 'book', color: 'rose', intro: '按主题查看服规和常用命令。', cells: {
+      14: commands,
+      21: item('聊天与隐私', 'journal', '尊重其他玩家，禁止骚扰、刷屏及泄露私人信息。'),
+      23: item('建筑与财物', 'chest', '建造、取用物品或改动他人领地前，先取得对方同意。'),
+      25: item('对战与传送', 'shield', '对战前先征得同意。禁止传送诱杀和设伏。'),
+      30: item('公平生存', 'spyglass', '禁止作弊与利用漏洞获利。发现漏洞请联系管理。'),
+      32: item('交易与转账', 'gem', '先确认标的、数量及价格。禁止欺诈。'),
+      34: item('公共设施与性能', 'lantern', '保持公共道路和传送门畅通，避免装置长时间造成卡顿。')
+    } },
+    settings: { title: '个人设置', icon: 'settings', color: 'rose', intro: '星标显示在 TAB 名字前，昵称显示在聊天用户名旁。', cells: {
+      21: item('男生', 'dye', 'TAB 名字前显示蓝色空心星。', '点击选用', '', 'aqua'),
+      23: item('女生', 'dye', 'TAB 名字前显示粉色空心星。', '点击选用', '', 'rose'),
+      25: item('隐藏性别', 'dye', 'TAB 名字前显示浅紫色空心星。', '点击选用', '', 'violet'),
+      30: item('幻翼', 'wing', '控制针对你生成的幻翼。', '点击切换'),
+      32: item('体型', 'cube', '调整你的角色大小。', '左键放大 · 右键缩小 · Shift 恢复'),
+      34: item('聊天昵称', 'tag', '以深灰色显示 #昵称，上限 10 字。', '点击编辑昵称')
+    } },
+    homes: { title: '家园', icon: 'bed', color: 'aqua', intro: homes.description, parent: 'explore', cells: {
+      21: open('云杉小屋', 'bed', '示例家园。坐标 128 / 64 / −208。', 'home', 'aqua'),
+      23: item('空家园位', 'bed', '在当前位置设置一个家园。', '点击设置家园'),
+      47: item('家园容量', 'paper', '示例：已使用 2 / 3，当前第 1 / 2 页。')
+    } },
+    home: { title: '云杉小屋', icon: 'bed', color: 'aqua', intro: '坐标 128 / 64 / −208。', parent: 'homes', cells: {
+      21: item('传送到家园', 'spawn', '传送至云杉小屋。', '点击发起传送'),
+      23: item('重命名', 'tag', '修改家园在列表中的名称。', '点击编辑名称'),
+      25: item('导航到家园', 'compass', '指向云杉小屋所在位置。', '点击开启导航'),
+      42: open('删除家园', 'close', '删除已保存的家园位置。', 'confirm', 'danger')
+    } },
+    confirm: { title: '删除云杉小屋', icon: 'close', color: 'aqua', intro: '删除后需重新设置此地点。', parent: 'home', cells: {
+      45: item('取消删除', 'back', '回到云杉小屋详情。', '点击取消', 'home'),
+      53: item('确认删除', 'close', '删除云杉小屋的家园记录。', '点击确认删除', '', 'danger')
+    } },
+    shop: { title: '商店', icon: 'ingot', color: 'gold', intro: shop.description, parent: 'economy', cells: {
+      21: item('铜锭', 'ingot', '示例商品。实际收购价格以服务器为准。', '左键出售此类全部 · 右键出售主手'),
+      23: item('铁锭', 'ingot', '示例商品。实际收购价格以服务器为准。', '左键出售此类全部 · 右键出售主手')
+    } },
+    focus: { title: '番茄钟', icon: 'clock', color: 'violet', intro: focus.description, parent: 'overview', cells: {
+      21: item('开始专注', 'clock', '用当前预设开始计时。', '点击开始'),
+      23: open('计时预设', 'book', '浏览和编辑计时方案。', 'presets')
+    } },
+    presets: { title: '计时预设', icon: 'book', color: 'violet', intro: '浏览和编辑计时方案。', parent: 'focus', cells: {
+      21: item('经典专注', 'clock', '示例预设：专注 25 分钟，休息 5 分钟。', '左键选用 · 右键编辑')
+    } }
+  };
+  const navSlots = { 0: 'overview', 9: 'explore', 18: 'economy', 27: 'help' };
+  const board = document.querySelector('#board');
+  const atlas = document.querySelector('.atlas');
+  const locationLabel = document.querySelector('#location');
+  const chat = document.querySelector('#chat');
+  const reopen = document.querySelector('#reopen');
+  const card = document.querySelector('.card');
+  let current = 'overview';
+  let history = [];
+  let sharedPage = '';
+  let selectedGender = 25;
+  let homePage = 1;
+
+  function draw(icon, color) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 10;
+    canvas.setAttribute('aria-hidden', 'true');
+    const context = canvas.getContext('2d');
+    pixels[icon].split('/').forEach((row, vertical) => {
+      [...row].forEach((pixel, horizontal) => {
+        if (pixel !== '#') return;
+        context.fillStyle = '#15121e';
+        context.fillRect(horizontal + 1, vertical + 2, 1, 1);
+      });
+    });
+    pixels[icon].split('/').forEach((row, vertical) => {
+      [...row].forEach((pixel, horizontal) => {
+        if (pixel !== '#') return;
+        context.fillStyle = vertical < 2 ? '#fff5fe' : vertical < 6 ? color : '#ad91c2';
+        context.fillRect(horizontal + 1, vertical + 1, 1, 1);
+      });
+    });
+    return canvas;
+  }
+
+  function describe(entry) {
+    document.querySelector('#item-name').textContent = entry.name;
+    document.querySelector('#description').textContent = entry.description;
+    document.querySelector('#hint').textContent = entry.hint;
+  }
+
+  function show(page, track = true, focusSlot = null) {
+    if (track && page !== current) history.push(current);
+    current = page;
+    board.hidden = card.hidden = false;
+    reopen.hidden = true;
+    render();
+    if (focusSlot !== null) board.querySelector(`[data-slot="${focusSlot}"]`)?.focus();
+  }
+
+  function activate(entry, slot) {
+    if (current === 'confirm' && slot === 45) {
+      show(history.pop() || 'home', false, 34);
+    } else if (entry.target) {
+      const isNavigation = slot in navSlots || slot === 52 || slot === 50;
+      if (isNavigation) history = [];
+      show(entry.target, !isNavigation, isNavigation ? slot : 4);
+    } else if (slot === 45) {
+      show(history.pop() || pages[current].parent, false, 4);
+    } else if (current === 'homes' && (slot === 46 || slot === 48)) {
+      homePage = slot === 48 ? 1 : 2;
+      show(current, false, 47);
+    } else if (slot === 49) {
+      sharedPage = current;
+      chat.hidden = false;
+      document.querySelector('#message').textContent = `meoff 分享了${current === 'help' ? '幫助與規章' : pages[current].title}`;
+    } else if (slot === 53) {
+      board.hidden = card.hidden = true;
+      reopen.hidden = false;
+      locationLabel.textContent = '菜单已关闭';
+      reopen.focus();
+    } else if (current === 'settings' && [21, 23, 25].includes(slot)) {
+      selectedGender = slot;
+      show(current, false, slot);
+    } else if (entry.hint) {
+      describe({ ...entry, hint: `原型演示 · ${entry.hint}` });
+    }
+  }
+
+  function render() {
+    const page = pages[current];
+    const cells = { ...page.cells };
+    const back = history.at(-1) || page.parent;
+    if (current === 'homes' && homePage === 1) {
+      cells[48] = item('下一页', 'right', '查看下一页家园。', '点击下一页');
+    }
+    if (current === 'homes' && homePage === 2) {
+      cells[21] = item('林间营地', 'bed', '示例家园。坐标 34 / 72 / 100。', '点击查看详情', '', 'aqua');
+      cells[46] = item('上一页', 'left', '查看上一页家园。', '点击上一页');
+      cells[47] = item('家园容量', 'paper', '示例：已使用 2 / 3，当前第 2 / 2 页。');
+    }
+    for (const [slot, target] of Object.entries(navSlots)) {
+      const tab = pages[target];
+      cells[slot] = open(tab.title, tab.icon, tab.intro, target, tab.color);
+    }
+    cells[4] = item(page.title, page.icon, page.intro);
+    // The footer is the same on every screen: back, paging, where am I, share, main menu,
+    // mail, settings, close.
+    cells[51] = mail;
+    cells[52] = settings;
+    if (back) cells[45] = item('返回', 'back', `返回${pages[back].title}。`, '点击返回');
+    cells[50] = item('回到总览', 'crystal', '打开总菜单首页。', '点击回到总览', 'overview', 'violet');
+    cells[49] = item('分享本页', 'share', '在聊天栏发送本页的打开链接。', '点击预览分享');
+    // The confirmation page owns the two ends of the footer: cancel on the left, confirm on the right.
+    if (current !== 'confirm') cells[53] = item('关闭菜单', 'close', '退出当前菜单。', '点击关闭');
+    atlas.style.setProperty('--accent-color', palette[page.color]);
+    locationLabel.textContent = [page.parent && pages[page.parent].title, page.title].filter(Boolean).join(' / ');
+    describe(cells[4]);
+    const fragment = document.createDocumentFragment();
+    for (let slot = 0; slot < 54; slot++) {
+      const entry = cells[slot];
+      const cell = document.createElement(entry ? 'button' : 'div');
+      cell.className = 'cell';
+      // The frame is the border of the map; the corner cells are a shade apart.
+      const column = slot % 9;
+      const row = Math.floor(slot / 9);
+      if (row === 0 || row === 5 || column === 0 || column === 8) {
+        cell.classList.add(row % 2 === 0 ? 'facet' : 'frame');
+        if ((row === 0 || row === 5) && (column === 0 || column === 8)) cell.classList.add('corner');
+      }
+      if (!entry) {
+        cell.setAttribute('aria-hidden', 'true');
+      } else {
+        cell.type = 'button';
+        cell.dataset.slot = slot;
+        cell.setAttribute('aria-label', [entry.name, entry.description, entry.hint].filter(Boolean).join('。'));
+        const color = palette[entry.color || page.color];
+        cell.style.setProperty('--tile-color', color);
+        if (slot === 4) cell.classList.add('landmark');
+        if (entry.target === current || (current === 'settings' && slot === selectedGender)) {
+          cell.dataset.current = '';
+          if (entry.target === current) cell.setAttribute('aria-current', 'page');
+          else cell.setAttribute('aria-pressed', 'true');
+        } else if (current === 'settings' && [21, 23, 25].includes(slot)) {
+          cell.setAttribute('aria-pressed', 'false');
+        }
+        cell.append(draw(entry.icon, color));
+        cell.addEventListener('focus', () => describe(entry));
+        cell.addEventListener('pointerenter', () => describe(entry));
+        cell.addEventListener('click', () => activate(entry, slot));
+      }
+      fragment.append(cell);
+    }
+    board.replaceChildren(fragment);
+  }
+  document.querySelector('#open-share').addEventListener('click', () => show(sharedPage, true, 4));
+  reopen.addEventListener('click', () => {
+    history = [];
+    show('overview', false, 0);
+  });
+  render();
+</script>
+</html>

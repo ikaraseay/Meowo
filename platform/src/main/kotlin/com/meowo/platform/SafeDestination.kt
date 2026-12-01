@@ -29,10 +29,38 @@ object SafeDestination {
         data object Unsafe : Outcome
     }
 
-    /** Blocks a player must never be left standing in or on. */
-    private val LETHAL = setOf(
-        Material.LAVA, Material.FIRE, Material.SOUL_FIRE, Material.MAGMA_BLOCK, Material.POWDER_SNOW,
+    /**
+     * Blocks a player must never be left standing in or on.
+     *
+     * One list, for the whole plugin. It used to be two: the spawn scan knew five of them and the home
+     * screen knew nine, so `/tpa` — which checked none — could drop a player into lava, and a home saved
+     * next to a campfire was judged by a different rule than a spawn point. The rule that decides where
+     * a player may stand is one rule, so it lives in one place.
+     */
+    val DANGEROUS: Set<Material> = setOf(
+        Material.LAVA, Material.FIRE, Material.SOUL_FIRE, Material.CAMPFIRE, Material.SOUL_CAMPFIRE,
+        Material.MAGMA_BLOCK, Material.CACTUS, Material.SWEET_BERRY_BUSH, Material.POWDER_SNOW,
     )
+
+    /** Whether [material] is one a player must not be left in. */
+    fun isDangerous(material: Material): Boolean = material in DANGEROUS
+
+    /**
+     * Whether standing at [location] is dangerous: the feet, the head or the floor is one of [DANGEROUS].
+     *
+     * The floor counts, because a player standing on a campfire is on fire just as surely as one standing
+     * in lava, and a home saved on top of one is a home nobody can use.
+     */
+    fun isDangerous(location: Location): Boolean {
+        val world = location.world ?: return true
+        // An unloaded column is not judged: reading a block there would generate the chunk on the tick
+        // thread, which is the one thing this class exists to avoid. "Cannot tell" is not "dangerous".
+        if (!world.isChunkLoaded(location.blockX shr 4, location.blockZ shr 4)) return false
+        val feet = world.getBlockAt(location.blockX, location.blockY, location.blockZ).type
+        val head = world.getBlockAt(location.blockX, location.blockY + 1, location.blockZ).type
+        val floor = world.getBlockAt(location.blockX, location.blockY - 1, location.blockZ).type
+        return isDangerous(feet) || isDangerous(head) || isDangerous(floor)
+    }
 
     /**
      * @param target where the player wanted to end up; its yaw/pitch are preserved.
@@ -111,9 +139,9 @@ object SafeDestination {
         val feet = world.getBlockAt(x, y, z).type
         val head = world.getBlockAt(x, y + 1, z).type
         if (feet.isSolid || head.isSolid) return false
-        if (feet in LETHAL || head in LETHAL) return false
+        if (isDangerous(feet) || isDangerous(head)) return false
         val ground = world.getBlockAt(x, y - 1, z).type
-        return ground.isSolid && ground !in LETHAL
+        return ground.isSolid && !isDangerous(ground)
     }
 
     private fun place(world: World, x: Int, y: Int, z: Int, look: Location, centre: Boolean): Location =

@@ -9,7 +9,7 @@
 - 需要 JDK **21 + 25**：Gradle 8 daemon 用 21，编译与测试用 25。字节码目标是 21，产物跑在 Java 21 服务端上。Gradle 会自动发现已安装的 JDK。
 - 构建与测试：`./gradlew check build`（`check` 已经挂上两道门禁，等于全部）
 - 只跑测试：`./gradlew test`
-- 产物：`core/build/libs/Meowo-1.0.0.jar`（单 jar，含全部 context）
+- 产物：`core/build/libs/Meowo-26.0.1.jar`（单 jar，含全部 context；版本号来自 `releaseVersion`，可用 `-PreleaseVersion=x.y.z` 覆盖）
 - 启动本地服：`ACCEPT_MINECRAFT_EULA=true ./gradlew :core:runServer`，或 `./scripts/start-server.sh`
 
 ### 受限沙箱里的构建
@@ -58,8 +58,8 @@ MockBukkit 还需要可写的 `java.io.tmpdir`——测试进程不继承 daemon
 
 - 分支从 `main` 切出，不直接推 `main`
 - 提交信息用 conventional commits，带 scope：`feat(economy):`、`build(gate):`、`docs:`、`ci:`、`chore(repo):`；正文用中文
-- 发布靠 tag：`git push origin v1.2.3`，`release.yml` 会构建并发布
-- **版本号决定发布形态**：`0.x` 与带 `-rc` 一类后缀的版本发**预发布**（GitHub Pre-release 标记，不占 "Latest release"），`1.0.0` 起才是正式版。远端走 SSH（`git@github.com:YaeSaraki/Meowo.git`）：OAuth token 缺 `workflow` scope，HTTPS 推不动 `.github/workflows/` 里的文件
+- 发布靠 tag：`git push origin v26.0.1`，`release.yml` 会构建并发布
+- **版本号决定发布形态**：带后缀的版本（`-rc`、`-beta` 等）发**预发布**（GitHub Pre-release 标记，不占 "Latest release"），纯数字版本号一律是正式版。当前版本 `26.0.1`。远端走 SSH（`git@github.com:YaeSaraki/Meowo.git`）：OAuth token 缺 `workflow` scope，HTTPS 推不动 `.github/workflows/` 里的文件
 - CI 跑 `./gradlew check build`，并把 jar 存为 workflow artifact
 
 ## Agent skills

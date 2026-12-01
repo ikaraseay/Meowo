@@ -2,7 +2,9 @@ package com.meowo.ui
 
 import org.bukkit.configuration.file.YamlConfiguration
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -154,13 +156,102 @@ screens:
         assertEquals("", screen.button(5)!!.permission, "no permission means everyone sees the cell")
     }
 
-    @Test fun `the shipped menu screens fit their own menus too`() {
-        // The loader already refuses an out-of-bounds slot; this pins that the menu screens are valid, since
-        // they came from a module that used to draw its own layout.
+    @Test fun `the shipped screens are the map every screen is drawn on`() {
+        // The loader already refuses an out-of-bounds slot; this pins that the shipped screens are valid and
+        // that they all keep the same shape: the four sections down the left column, the landmark in the
+        // title row, and the same ways out along the bottom.
         val layout = UILoader.load(javaClass.getResourceAsStream("/ui.yml")!!, null)
-        assertEquals(6, layout.require("menu").rows)
-        assertTrue(layout.require("menu-homes").isList)
+        val sections = listOf("overview", "explore", "economy", "help")
+        sections.forEachIndexed { index, page ->
+            val screen = layout.require("menu-$page")
+            assertEquals(6, screen.rows, page)
+            assertEquals(ScreenLayout.ATLAS, screen.layout, page)
+            assertTrue(screen.chrome, "$page draws the glass frame")
+            val active = listOf(0, 9, 18, 27)[index]
+            assertEquals("@none", screen.button(active)?.action, page)
+            assertTrue(screen.button(active)?.glint == true, "$page lights the section it is on")
+        }
+        // The settings page is not a section of the map, so it is the settings cell in the footer that
+        // lights up.
+        val settings = layout.require("menu-settings")
+        assertEquals("@none", settings.button(52)?.action)
+        assertTrue(settings.button(52)?.glint == true)
+    }
+
+    @Test fun `every screen keeps the same ways out`() {
+        // The footer's cells are the same function in the same place on every screen, with the same icon
+        // and the same wording. That is what "the same menu everywhere" means, and it is a fact of the
+        // file rather than a habit of whoever wrote the next screen.
+        val layout = UILoader.load(javaClass.getResourceAsStream("/ui.yml")!!, null)
+        val always = mapOf(
+            50 to "@main-menu",
+            51 to "meowo menu mail",
+            52 to "meowo menu settings",
+            53 to "@close",
+        )
+        layout.screens.values.forEach { screen ->
+            always.forEach { (slot, action) ->
+                // The settings page *is* the settings cell, so that one cell says "you are here" instead
+                // of offering to go there again.
+                val expected = when {
+                    // The settings page *is* the settings cell, so that one cell says "you are here".
+                    screen.id == "menu-settings" && slot == 52 -> "@none"
+                    // The confirmation page replaces the corner with the answer it is asking for.
+                    screen.id == "confirm" && slot == 53 -> "@confirm"
+                    else -> action
+                }
+                assertEquals(expected, screen.button(slot)?.action, "${screen.id}: slot $slot")
+            }
+            assertNotNull(screen.button(screen.landmarkSlot), "${screen.id}: the landmark")
+            assertTrue(screen.contentSlots.none { it in screen.buttons }, "${screen.id}: the grid is free")
+        }
+    }
+
+    @Test fun `only the pages that page carry the page buttons`() {
+        val layout = UILoader.load(javaClass.getResourceAsStream("/ui.yml")!!, null)
+        layout.screens.values.forEach { screen ->
+            val previous = screen.button(46)
+            val next = screen.button(48)
+            if (screen.isList) {
+                assertEquals("@page-previous", previous?.action, "${screen.id}: goes back a page")
+                assertEquals("@page-next", next?.action, "${screen.id}: goes forward a page")
+                assertEquals("@none", screen.button(screen.statusSlot)?.action, "${screen.id}: the readout")
+            } else {
+                assertNull(previous, "${screen.id}: a page that does not page has no page button")
+                assertNull(next, "${screen.id}: a page that does not page has no page button")
+            }
+        }
+    }
+
+    @Test fun `the root has no way up, and the pages below it do`() {
+        val layout = UILoader.load(javaClass.getResourceAsStream("/ui.yml")!!, null)
+        assertNull(layout.require("menu-overview").button(45), "the root has nowhere to go up to")
+        listOf("menu-explore", "menu-economy", "menu-help", "menu-settings", "menu-homes", "shop", "pomodoro")
+            .forEach { id ->
+                assertEquals("@back", layout.require(id).button(45)?.action, id)
+            }
+    }
+
+    @Test fun `the same function looks the same wherever it appears`() {
+        // The shortcuts the map offers are the same shortcuts the sections offer, down to the wording.
+        val layout = UILoader.load(javaClass.getResourceAsStream("/ui.yml")!!, null)
+        val overview = layout.require("menu-overview")
+        listOf(
+            21 to layout.require("menu-explore").button(21)!!,
+            32 to layout.require("menu-economy").button(23)!!,
+        ).forEach { (slot, shortcut) ->
+            val top = overview.button(slot)!!
+            assertEquals(top.icon, shortcut.icon)
+            assertEquals(top.name, shortcut.name)
+            assertEquals(top.lore, shortcut.lore)
+        }
+    }
+
+    @Test fun `the list grid is four rows of seven`() {
+        val layout = UILoader.load(javaClass.getResourceAsStream("/ui.yml")!!, null)
         assertEquals(28, layout.require("menu-homes").contentSlots.size)
+        assertEquals(28, layout.require("shop").contentSlots.size)
+        assertEquals(layout.require("menu-homes").contentSlots, layout.require("shop").contentSlots)
     }
 
     @Test fun `a command template takes the element it was clicked on`() {

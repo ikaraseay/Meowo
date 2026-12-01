@@ -75,6 +75,11 @@ class AvatarIntegrationTest {
 
     private fun phantoms(): List<Phantom> = server.worlds.flatMap { it.entities }.filterIsInstance<Phantom>()
 
+    /** The settings cell of the map's footer. */
+    private companion object {
+        const val SETTINGS_CELL = 52
+    }
+
     @Test fun `the avatar context is on by default and both of its routes exist`() {
         assertTrue(runtime.activeContexts.contains("avatar"), "the avatar context must be on: ${runtime.activeContexts}")
         assertTrue(runtime.router.hasRoute("phantom"))
@@ -92,13 +97,13 @@ class AvatarIntegrationTest {
 
     @Test fun `the menu says which way the switch is`() {
         val player = addPlayer("Owner")
-        server.dispatchCommand(player, "meowo menu")
+        server.dispatchCommand(player, "meowo menu settings")
         server.scheduler.performTicks(1)
         val cell = requireNotNull(requireNotNull(ui.page) { "the menu must be opened through the UI service" }.buttons[30])
         assertTrue(plain(cell).contains("会来找你"), "the menu must say the phantoms still come: ${plain(cell)}")
 
         server.dispatchCommand(player, "meowo phantom")
-        server.dispatchCommand(player, "meowo menu")
+        server.dispatchCommand(player, "meowo menu settings")
         server.scheduler.performTicks(1)
         val again = requireNotNull(requireNotNull(ui.page).buttons[30])
         assertTrue(plain(again).contains("不会来找你"), "the menu must say the phantoms stay away: ${plain(again)}")
@@ -117,7 +122,7 @@ class AvatarIntegrationTest {
      */
     @Test fun `clicking the phantom cell repaints the menu`() {
         val player = addPlayer("Owner")
-        server.dispatchCommand(player, "meowo menu")
+        server.dispatchCommand(player, "meowo menu settings")
         server.scheduler.performTicks(1)
         val before = requireNotNull(requireNotNull(ui.page).buttons[30])
         assertTrue(plain(before).contains("会来找你"), "the cell starts off: ${plain(before)}")
@@ -151,21 +156,26 @@ class AvatarIntegrationTest {
         server.dispatchCommand(server.consoleSender, "meowo reload")
         server.scheduler.performTicks(1)
 
-        server.dispatchCommand(player, "meowo menu")
+        server.dispatchCommand(player, "meowo menu settings")
         server.scheduler.performTicks(1)
         val page = requireNotNull(ui.page) { "the menu must be opened through the UI service" }
         assertNull(page.buttons[30], "the phantom cell must not be drawn when the feature is off")
         assertNull(page.buttons[32], "the size cell must not be drawn when the feature is off")
     }
 
-    @Test fun `the heart is still a heart with the two new cells in it`() {
+    @Test fun `avatar controls are grouped under personal settings`() {
         val player = addPlayer("Owner")
         server.dispatchCommand(player, "meowo menu")
         server.scheduler.performTicks(1)
+        assertTrue(ui.page!!.buttons.values.none { it.item.type == Material.PHANTOM_MEMBRANE })
+        assertTrue(ui.page!!.buttons.values.none { it.item.type == Material.SLIME_BLOCK })
+        ui.click(SETTINGS_CELL)
         val page = requireNotNull(ui.page)
         assertEquals(Material.PHANTOM_MEMBRANE, page.buttons[30]!!.item.type, "the phantom cell")
         assertEquals(Material.SLIME_BLOCK, page.buttons[32]!!.item.type, "the size cell")
-        assertEquals(Material.AMETHYST_BLOCK, page.buttons[11]!!.item.type, "the heart's outline")
-        assertNull(page.buttons[13], "the cleft must stay a hole")
+        // The cell next to them is empty: the map does not fill the space between functions with
+        // decoration, because a decorated cell reads as a button.
+        assertNull(page.buttons[31])
+        assertNull(page.buttons[10])
     }
 }

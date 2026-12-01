@@ -91,6 +91,12 @@ class ShopIntegrationTest {
      * The first page's content slots are `ui.yml`'s `content-slots`, three rows of seven starting
      * at 10; every ore in the shipped table fits inside them, so no paging is involved here.
      */
+    /** The two cells of the plugin's one confirmation page. */
+    private companion object {
+        const val CONFIRM_YES = 53
+        const val CONFIRM_NO = 45
+    }
+
     private fun slotOf(action: String): Int {
         val index = ui.elements.indexOfFirst { it.action == action }
         assertTrue(index >= 0, "no cell runs '$action': ${ui.elements.map { it.action }}")
@@ -104,10 +110,10 @@ class ShopIntegrationTest {
         selling(player)
         server.dispatchCommand(player, "menu")
         server.scheduler.performTicks(1)
-        // The shop sits in the heart, mirrored by the pomodoro entry at 21.
+        ui.click(18)
         val button = requireNotNull(ui.page!!.buttons[23]) { "the main menu has no cell at 23" }
-        assertEquals("sell gui", button.action, "the main menu must lead to the price list, not to a sale")
-        server.dispatchCommand(player, "sell gui")
+        assertEquals("meowo sell gui", button.action)
+        ui.click(23)
         assertEquals("shop", ui.lastScreen)
         assertEquals(17, ui.elements.size, "one cell per ore the table prices")
         assertTrue(ui.page!!.title.contains("喵达"), "and it says whose shop it is: ${ui.page!!.title}")
@@ -153,7 +159,7 @@ class ShopIntegrationTest {
         assertEquals("confirm", ui.lastScreen, "and the question is the plugin's own confirmation page")
         assertEquals(2, player.inventory.getItem(3)?.amount, "the ore is still there while the question is open")
 
-        ui.click(15) // the confirm screen's "yes" pillar
+        ui.click(CONFIRM_YES)
         server.scheduler.performTicks(1)
         assertEquals(BigDecimal("100.00"), balance(player), "two gold ore at fifty each")
         assertNull(player.inventory.getItem(3))
@@ -164,7 +170,7 @@ class ShopIntegrationTest {
         player.inventory.setItem(3, ItemStack(Material.GOLD_ORE, 2))
         server.dispatchCommand(player, "sell")
         server.scheduler.performTicks(1)
-        ui.click(11) // the confirm screen's "no" pillar
+        ui.click(CONFIRM_NO)
         server.scheduler.performTicks(1)
         assertEquals(BigDecimal("0.00"), balance(player))
         assertEquals(2, player.inventory.getItem(3)?.amount, "backing out is a refusal, not a sale")

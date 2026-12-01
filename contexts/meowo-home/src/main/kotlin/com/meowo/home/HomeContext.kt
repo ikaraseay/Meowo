@@ -147,6 +147,9 @@ class HomeContext(private val host: PlatformHost, private val settings: HomeSett
                     "view" -> if(!admin(sender)) host.messages.send(sender,"no-permission")
                         else if(rest.size==2) viewHomes(sender,rest[1]) else usage(sender)
                     "edit" -> find(sender,rest.getOrNull(1))?.let { editMenu(sender,it) }
+                    "travel" -> if (fromGui) find(sender, rest.getOrNull(1))?.let {
+                        confirmTravel(sender, it, origin, force = rest.getOrNull(2) == "force", backToDetail = true)
+                    } else usage(sender)
                     "delete" -> find(sender,rest.getOrNull(1))?.let { confirmDelete(sender,it,origin) }
                     "rename" -> if(rest.size>=3) find(sender,rest[1])?.let { rename(sender,it,rest.drop(2).joinToString(" ")) }
                         else find(sender,rest.getOrNull(1))?.let { promptRename(sender,it) } ?: usage(sender)
@@ -448,7 +451,7 @@ class HomeContext(private val host: PlatformHost, private val settings: HomeSett
         }
         deleteHome(player,home)
     }
-    private fun confirmDeleteGui(player: Player,home: Home) = confirm(player,"home-confirm-delete",home,"0") {
+    private fun confirmDeleteGui(player: Player,home: Home) = confirm(player,"home-confirm-delete",home,"0",backToDetail=true) {
         deleteHome(player,home)
     }
     private fun deleteHome(player: Player,home: Home) {
@@ -469,16 +472,16 @@ class HomeContext(private val host: PlatformHost, private val settings: HomeSett
         if(!l.world.isChunkLoaded(l.blockX shr 4,l.blockZ shr 4)) return false
         if(!l.world.worldBorder.isInside(l) || l.y<l.world.minHeight || l.y+1>=l.world.maxHeight) return false
         val feet=l.block; val head=feet.getRelative(0,1,0); val floor=feet.getRelative(0,-1,0)
-        val danger=setOf(Material.LAVA,Material.FIRE,Material.SOUL_FIRE,Material.CAMPFIRE,Material.SOUL_CAMPFIRE,Material.MAGMA_BLOCK,Material.CACTUS,Material.SWEET_BERRY_BUSH,Material.POWDER_SNOW)
-        return passable(feet) && passable(head) && floor.type.isSolid && listOf(feet.type,head.type,floor.type).none { it in danger }
+        // One rule for "may a player stand here", shared with the spawn scan and the teleport guard.
+        return passable(feet) && passable(head) && floor.type.isSolid && !com.meowo.platform.SafeDestination.isDangerous(l)
     }
-    private fun confirmTravel(player: Player,home: Home,origin: Origin,force: Boolean=false) {
+    private fun confirmTravel(player: Player,home: Home,origin: Origin,force: Boolean=false,backToDetail: Boolean=false) {
         if(!current(player,home)) return
         if(force&&!forceAvailable(player)) { host.messages.send(player,if(settings.force) "no-permission" else "home-force-disabled");return }
         if(player.world.uid!=home.world && !settings.crossWorld) { host.messages.send(player,"home-cross-world-disabled");return }
         val fee=feeOf(player,home)
         if(origin==Origin.MENU) {
-            confirm(player,if(force) "home-confirm-force" else "home-confirm-travel",home,fee.toPlainString()) { travel(player,home,force) }
+            confirm(player,if(force) "home-confirm-force" else "home-confirm-travel",home,fee.toPlainString(),backToDetail) { travel(player,home,force) }
             return
         }
         // Typed command: quote the price in chat and wait for the same command again. A menu click
@@ -815,12 +818,11 @@ class HomeContext(private val host: PlatformHost, private val settings: HomeSett
                 // Offered only when it would work. Hidden, not shown-and-refused: a button that always ends
                 // in a refusal teaches the player that the menu lies about what the server allows.
                 // A hidden cell needs no content; the config's own name and icon are simply not drawn.
-                9 to UIAPI.UIElement("NETHER_STAR","",hidden=!forceAvailable(player)),
-                13 to UIAPI.UIElement("COMPASS",text(player,if(home.visible) "home-visible" else "home-hidden"),listOf(text(player,"home-free"))),
-                14 to UIAPI.UIElement("PAPER",text(player,"home-bar-icon"),listOf(text(player,"home-icon-detail",home.style),text(player,"home-icon-limit"))),
-                20 to UIAPI.UIElement("LODESTONE",text(player,"home-relocate"),
+                34 to UIAPI.UIElement("COMPASS",text(player,if(home.visible) "home-visible" else "home-hidden"),listOf("home-free", "menu-atlas-toggle")),
+                32 to UIAPI.UIElement("PAPER",text(player,"home-bar-icon"),listOf(text(player,"home-icon-detail",home.style),"home-icon-limit","menu-nav-open")),
+                38 to UIAPI.UIElement("LODESTONE",text(player,"home-relocate"),
                     listOf(text(player,"home-set-tax-hint",settings.setRate.multiply(java.math.BigDecimal(100)).stripTrailingZeros().toPlainString(),host.money(settings.minimum),host.money(settings.maximum)))),
-            ),
+            ) + if (forceAvailable(player)) emptyMap() else mapOf(40 to UIAPI.UIElement("NETHER_STAR", "", hidden = true)),
             values=mapOf("slot" to slot.toString(),"show" to if(home.visible) "off" else "on"),
             title=text(player,"home-edit-title",slot,home.name),
             onBack={ listMenu(player) },
@@ -833,7 +835,7 @@ class HomeContext(private val host: PlatformHost, private val settings: HomeSett
             UIAPI.UIElement(
                 icon="${name.uppercase(Locale.ROOT)}_DYE",
                 name=text(player,"home-color-$name"),
-                lore=listOf("#%06X".format(rgb)),
+                lore=listOf("#%06X".format(rgb), "menu-atlas-choose"),
                 action="home gui color ${home.slot} $name",
                 color=rgb,
             )
@@ -862,6 +864,7 @@ class HomeContext(private val host: PlatformHost, private val settings: HomeSett
             UIAPI.UIElement(
                 icon=material,
                 name=text(player,"home-item-${material.lowercase(Locale.ROOT)}"),
+                lore=listOf("menu-atlas-choose"),
                 action="home gui icon ${home.slot} ${material.lowercase(Locale.ROOT)}",
             )
         }
@@ -872,18 +875,28 @@ class HomeContext(private val host: PlatformHost, private val settings: HomeSett
         )
     }
 
-    private fun confirm(player: Player,key: String,home: Home,amount: String,action: ()->Unit) {
+    private fun confirm(player: Player,key: String,home: Home,amount: String,backToDetail: Boolean=false,action: ()->Unit) {
         confirmed[player.uniqueId]=action
+        val deleting = key == "home-confirm-delete"
+        val detail = text(player,key,home.name,host.money(java.math.BigDecimal(amount)))
         open(
             player, SCREEN_CONFIRM,
             overrides=mapOf(
                 4 to homeElement(player,home),
-                11 to UIAPI.UIElement("LIME_CONCRETE",text(player,"home-confirm"),
-                    listOf(text(player,key,home.name,host.money(java.math.BigDecimal(amount))),text(player,"home-confirm-tax"))),
-                15 to UIAPI.UIElement("RED_CONCRETE",text(player,"home-back")),
+                // The plugin has **one** confirmation page; this context fills in what it is asking about.
+                53 to UIAPI.UIElement(
+                    if (deleting) "LAVA_BUCKET" else "LIME_CONCRETE",
+                    if (deleting) "menu-atlas-confirm-delete" else "home-confirm",
+                    listOfNotNull(detail, "home-confirm-tax".takeIf { key == "home-confirm-set" }, "menu-atlas-confirm"),
+                    action = "home gui confirm",
+                    color = if (deleting) 0xFF9CAA else null,
+                ),
             ),
             title=text(player,"home-confirm-title"),
-            onBack={ listMenu(player) },
+            onBack={
+                confirmed.remove(player.uniqueId)
+                if (backToDetail) editMenu(player,home) else listMenu(player)
+            },
         )
     }
 
@@ -989,7 +1002,7 @@ class HomeContext(private val host: PlatformHost, private val settings: HomeSett
         const val SCREEN_COLOR = "home-color"
         const val SCREEN_ICON_BAR = "home-icon-bar"
         const val SCREEN_ICON_MENU = "home-icon-menu"
-        const val SCREEN_CONFIRM = "home-confirm"
+        const val SCREEN_CONFIRM = "confirm"
 
         /** How long a quoted price stays confirmable. Long enough to retype, short enough to forget. */
         const val CONFIRM_WINDOW=10_000L

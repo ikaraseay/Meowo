@@ -26,10 +26,10 @@ class PomodoroCells(private val messages: Messages) {
     /** The session's own readout: what is running, or that nothing is. */
     fun status(session: PomodoroSession?): UIAPI.UIElement {
         if (session == null || !session.isActive) {
-            return element(MaterialNames.AMETHYST_BLOCK, "pomodoro-status-idle", listOf("pomodoro-status-idle-lore"))
+            return element("PAPER", "pomodoro-status-idle", listOf("pomodoro-status-idle-lore"))
         }
         return element(
-            MaterialNames.AMETHYST_BLOCK, "pomodoro-status-name",
+            "PAPER", "pomodoro-status-name",
             listOf("pomodoro-status-running", "pomodoro-status-hint"),
         )
     }
@@ -38,15 +38,16 @@ class PomodoroCells(private val messages: Messages) {
     fun start(session: PomodoroSession?): UIAPI.UIElement {
         val paused = session?.state == com.meowo.pomodoro.domain.SessionState.PAUSED
         return UIAPI.UIElement(
-            icon = if (paused) "LIME_DYE" else "AMETHYST_CLUSTER",
+            icon = "CLOCK",
             name = if (paused) "pomodoro-action-resume" else "pomodoro-action-start",
             lore = listOf(
                 if (paused) "pomodoro-do-resume" else "pomodoro-do-start",
+                if (paused) "menu-atlas-resume" else "menu-nav-open",
                 if (session?.isActive == true) "pomodoro-do-start-replaces" else "",
             ).filter { it.isNotEmpty() },
             // Resume a held timer; otherwise the pillar's job is to reach a preset, which is the gallery.
             action = if (paused) "pomodoro resume" else "pomodoro presets",
-            glint = true,
+            glint = paused,
         )
     }
 
@@ -59,17 +60,15 @@ class PomodoroCells(private val messages: Messages) {
     )
 
     /** The gallery's readout: how many presets, on which page, and which gestures apply. */
-    fun galleryCore(player: Player, count: Int, limit: Int, page: Int, pages: Int): UIAPI.UIElement =
+    fun galleryCore(player: Player, count: Int, limit: Int): UIAPI.UIElement =
         UIAPI.UIElement(
-            icon = "AMETHYST_BLOCK",
+            icon = "PAPER",
             name = "pomodoro-gallery-core",
             lore = listOf(
                 text(player, "pomodoro-gallery-count", count, limit),
-                text(player, "pomodoro-gallery-page", page, pages),
                 text(player, "pomodoro-gallery-hints"),
             ),
-            action = "@back",
-            glint = true,
+            action = "@none",
         )
 
     /**
@@ -91,9 +90,9 @@ class PomodoroCells(private val messages: Messages) {
                 text(player, "pomodoro-preset-sessions", preset.sessions),
                 text(player, "pomodoro-gallery-start-hint"),
                 text(player, if (builtin) "pomodoro-gallery-copy-hint" else "pomodoro-gallery-edit-hint"),
-            ),
+            ) + if (builtin) emptyList() else listOf("pomodoro-gallery-delete-hint"),
             action = "pomodoro preset start {index}",
-            glint = builtin || preset.enchanted,
+            glint = preset.enchanted,
             actionRight = if (builtin) "pomodoro preset copy {index}" else "pomodoro preset edit {index}",
             actionShift = if (builtin) null else "pomodoro preset delete {index}",
         )
@@ -110,29 +109,12 @@ class PomodoroCells(private val messages: Messages) {
             text(player, "pomodoro-preset-sessions", preset.sessions),
             if (drafting) text(player, "pomodoro-editor-drafting") else "",
         ).filter { it.isNotEmpty() },
-        action = "@back",
-        glint = true,
-    )
-
-    /**
-     * The bottom-right cell on the last page.
-     *
-     * There is no next page to turn to, so the cell carries the position instead of an arrow — the paging
-     * spot is never empty and never unexplained.
-     */
-    fun lastPageTile(player: Player, page: Int, pages: Int): UIAPI.UIElement = UIAPI.UIElement(
-        icon = "PURPLE_STAINED_GLASS_PANE",
-        name = text(player, "pomodoro-gallery-page", page, pages),
-        lore = listOf(text(player, "pomodoro-do-prev")),
-        action = "@page-previous",
+        action = "@none",
     )
 
     private fun element(icon: String, name: String, lore: List<String>) =
-        UIAPI.UIElement(icon, name, lore, "@back", glint = true)
+        UIAPI.UIElement(icon, name, lore, "@none")
 
     private fun text(player: Player, key: String, vararg args: Any): String = messages.text(player, key, *args)
 
-    private object MaterialNames {
-        const val AMETHYST_BLOCK = "AMETHYST_BLOCK"
-    }
 }

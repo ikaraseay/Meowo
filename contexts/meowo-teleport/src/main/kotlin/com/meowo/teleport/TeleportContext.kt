@@ -235,6 +235,11 @@ class TeleportContext(
         if (origin != null && changedPosition(origin, player.location)) {
             host.messages.send(player, "back-moved"); refundBack(player, ticket); return
         }
+        // The return point is where the player died, which is exactly the kind of place that kills
+        // people. Landing them there again would be a paid execution, so the trip is refused.
+        if (SafeDestination.isDangerous(destination)) {
+            host.messages.send(player, "back-unsafe"); refundBack(player, ticket); return
+        }
         val settled = try {
             // Settlement follows the move. Asking for it up front committed the fare before the
             // outcome was known, so a teleport that failed was still charged in full.
@@ -426,6 +431,15 @@ class TeleportContext(
         }
         var moved = false
         try {
+            // The landing spot is somebody else's current position, and that position can be lava: a
+            // player standing in fire has asked to be fetched, and the old code fetched them into it.
+            // The trip is refused and refunded rather than paid for and survived.
+            val unsafe = target != null && SafeDestination.isDangerous(target.location)
+            if (unsafe) {
+                refund(request)
+                notifyBoth(request, "tpa-unsafe")
+                return
+            }
             if (source != null && target != null && source.isOnline && target.isOnline && !source.isDead && !target.isDead)
                 moved = move(source, target)
         } catch (error: Exception) { host.plugin.logger.log(Level.SEVERE, "Teleport failed", error) }

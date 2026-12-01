@@ -29,7 +29,13 @@ download() {
 }
 download "$PAPER_URL" "$PAPER_SHA256" "$RUN_DIR/paper.jar"
 download "$PACKETEVENTS_URL" "$PACKETEVENTS_SHA256" "$RUN_DIR/plugins/packetevents-2.14.0.jar"
-cp "$ROOT/core/build/libs/Meowo-1.0.0.jar" "$RUN_DIR/plugins/Meowo.jar"
+# The jar's name carries the version, and the version changes. Picking the newest jar instead of
+# hard-coding one name means a developer who builds 26.0.2 does not silently run 26.0.1.
+plugin_jar="$(ls -t "$ROOT"/core/build/libs/Meowo-*.jar 2>/dev/null | head -n 1 || true)"
+if [[ -z "$plugin_jar" ]]; then
+  echo "No Meowo jar in core/build/libs. Run ./gradlew :core:build first." >&2; exit 1
+fi
+cp "$plugin_jar" "$RUN_DIR/plugins/Meowo.jar"
 if [[ "${ACCEPT_MINECRAFT_EULA:-false}" == true ]]; then printf 'eula=true
 ' > "$RUN_DIR/eula.txt"; fi
 if [[ ! -f "$RUN_DIR/eula.txt" ]] || ! grep -Eq '^eula=true$' "$RUN_DIR/eula.txt"; then

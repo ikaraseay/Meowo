@@ -15,6 +15,7 @@ data class Mail(
     val read: Boolean = false,
     /** Set when the recipient answered this sender. Keeps answered mail from looking urgent. */
     val replied: Boolean = false,
+    val nickname: String? = null,
 ) {
     /** Unread is what the mailbox lists first. */
     val pending: Boolean get() = !read
@@ -99,7 +100,7 @@ class Mailbox(
      *
      * @return null when the sender is the recipient or is cooling down; the caller refuses visibly.
      */
-    fun store(from: UUID, fromName: String, to: UUID, text: String, now: Long, relayed: Boolean = false): Mail? {
+    fun store(from: UUID, fromName: String, to: UUID, text: String, now: Long, relayed: Boolean = false, nickname: String? = null): Mail? {
         if (from == to) return null
         val box = boxes.computeIfAbsent(to) { Box() }
         val mail = synchronized(box) {
@@ -110,7 +111,7 @@ class Mailbox(
             box.lastSent[from] = now
             if (box.queue.size >= capacity) box.queue.removeFirst()
             val body = if (relayed) "（转告）$text" else text
-            Mail(UUID.randomUUID(), from, fromName, body, now).also { box.queue.addLast(it) }
+            Mail(UUID.randomUUID(), from, fromName, body, now, nickname = nickname).also { box.queue.addLast(it) }
         }
         return mail
     }

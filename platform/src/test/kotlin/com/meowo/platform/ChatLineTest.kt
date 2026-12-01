@@ -3,6 +3,7 @@ package com.meowo.platform
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.event.ClickEvent
 import net.kyori.adventure.text.event.HoverEvent
+import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -193,6 +194,19 @@ class ChatLineTest {
         )
         assertEquals("#k3f9 Steve hi", plain(anchored), "the code needs exactly one space before the name")
         assertNull(anchored.children().first().clickEvent(), "the code is hover-only on purpose")
+    }
+
+    @Test fun `the public nickname tag shows the code only on hover and leaves replies intact`() {
+        val reply = ChatLine.replyCommand("Steve", "k3f9")
+        val line = ChatLine.publicLine(
+            Component.text("Steve"), null, Component.text("hi"),
+            anchorCode = "k3f9", anchorHover = "Steve · 21:24:33", replyCommand = reply, nickname = "花开",
+        )
+        val tag = line.children().first()
+        assertEquals("#花开 Steve hi", plain(line))
+        assertEquals(NamedTextColor.DARK_GRAY, tag.color())
+        assertTrue(plain(tag.hoverEvent()!!.value() as Component).endsWith("#k3f9"))
+        assertEquals(ClickEvent.suggestCommand(reply), line.children().last().clickEvent())
     }
 
     /**

@@ -6,11 +6,12 @@ import com.meowo.platform.MenuChrome
 import com.meowo.platform.Messages
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextColor
+import org.bukkit.Bukkit
 import org.bukkit.Material
-import org.bukkit.enchantments.Enchantment
 import org.bukkit.entity.Player
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.ItemStack
+import org.bukkit.plugin.Plugin
 import taboolib.module.ui.ClickEvent
 import taboolib.module.ui.buildMenu
 import taboolib.module.ui.openMenu
@@ -41,7 +42,11 @@ import java.util.UUID
  * the config model and its validation, the action grammar, and the one interpretation the renderer would
  * otherwise hide — that `@back` means "previous page" on a list (see [UIEffect]).
  */
-class UIRenderer(private val messages: Messages) {
+class UIRenderer(
+    private val messages: Messages,
+    private val plugin: Plugin,
+    private val routeVisible: (Player, String) -> Boolean,
+) {
 
     private val sessions = mutableMapOf<UUID, Session>()
 
@@ -93,16 +98,30 @@ class UIRenderer(private val messages: Messages) {
         if (player.openInventory.topInventory !== session.inventory) return
         // An override carries content only; the config keeps owning the click, so a refresh cannot drop a
         // cell's action by accident.
-        overrides.forEach { (slot, element) -> session.inventory.setItem(slot, item(player, element, slot)) }
+        overrides.forEach { (slot, element) ->
+            val button = session.screen.button(slot)
+            val visible = if (button == null) !element.hidden else visible(player, button, element)
+            val merged = button?.let { UIButtons.withActionFrom(element, it) } ?: element
+            session.inventory.setItem(slot, if (visible) item(player, merged, session.screen) else null)
+        }
         sessions[viewer] = session.copy(overrides = session.overrides + overrides)
     }
 
     /** The id of the screen [viewer] has open, or null. */
     fun openScreen(viewer: UUID): String? = sessions[viewer]?.screen?.id
 
+    /** Forgets one player's open screen, so a session does not outlive the player. */
     fun forget(viewer: UUID) {
         sessions.remove(viewer)
     }
+
+    /**
+     * Forgets every open screen.
+     *
+     * The sessions map is keyed by player, so a player who leaves without the plugin noticing would keep
+     * an entry forever. The service clears it on shutdown, and the quit listener clears one player's.
+     */
+    fun forgetAll() = sessions.clear()
 
     private fun openStatic(
         player: Player,
@@ -116,16 +135,23 @@ class UIRenderer(private val messages: Messages) {
         handLocked(true)
         onClick(lock = true)
 
-        MenuChrome.frame(screen.rows).forEach { (slot, chrome) -> set(slot, chrome) }
-        defaults(player, screen).forEach { (slot, cell) -> set(slot, cell) }
-        pillars(screen).forEach { (slot, cell) -> set(slot, cell) }
+        if (screen.chrome) {
+            MenuChrome.frame(screen.rows).forEach { (slot, chrome) -> set(slot, chrome) }
+            // The map's own surface: glass in every cell of the content area. A hole in a screen reads as
+            // something missing, and a row of twenty-eight holes reads as noise — the single biggest
+            // reason a menu looks "messy". A socket says "an entry could go here" and says nothing else.
+            if (screen.layout == ScreenLayout.ATLAS) {
+                MenuChrome.ATLAS_GRID.forEach { slot -> set(slot, MenuChrome.socket()) }
+            }
+            defaults(player, screen).forEach { (slot, cell) -> set(slot, cell) }
+        }
 
         screen.buttons.values.filter { visible(player, it, overrides[it.slot]) }.forEach { button ->
             // An override may replace the whole cell — the pomodoro start pillar says "resume" and *does*
             // resume while the timer is held — or only its content, leaving the config's action in place.
             // A blank action is how it says "I am only changing what this cell says".
             val element = UIButtons.withActionFrom(overrides[button.slot] ?: button.asElement(), button)
-            set(button.slot, item(player, element, button.slot))
+            set(button.slot, item(player, element, screen))
             onClick(button.slot) { click ->
                 dispatch(player, effectOf(gestureOf(element, click), screen), bindings, click, element, -1, values)
             }
@@ -133,7 +159,7 @@ class UIRenderer(private val messages: Messages) {
         // A cell the module supplies that the config did not declare: content only, and no click — an override
         // says what a cell *shows*, not what it does.
         overrides.filterKeys { screen.button(it) == null && it in 0 until screen.rows * 9 }
-            .forEach { (slot, element) -> set(slot, item(player, element, slot)) }
+            .forEach { (slot, element) -> set(slot, item(player, element, screen)) }
     }
 
     private fun openList(
@@ -152,27 +178,33 @@ class UIRenderer(private val messages: Messages) {
         val pages = UIPaging.pages(elements.size, perPage)
         val current = UIPaging.clamp(page, pages)
         return buildMenu<PageableChest<UIAPI.UIElement>>(
-            titleOverride ?: title(player, screen, current + 1, pages),
+            titleOverride ?: title(player, screen, "%p", pages),
         ) {
             rows(screen.rows)
             handLocked(true)
             menuLocked(true)
 
-            MenuChrome.frame(screen.rows).forEach { (slot, chrome) -> set(slot, chrome) }
-            defaults(player, screen).forEach { (slot, cell) -> set(slot, cell) }
+            if (screen.chrome) {
+                MenuChrome.frame(screen.rows).forEach { (slot, chrome) -> set(slot, chrome) }
+                defaults(player, screen).forEach { (slot, cell) -> set(slot, cell) }
+            }
             // Placeholders first; the framework overwrites the cells an element lands on, so an unused cell
             // reads as room for an entry rather than as a hole.
-            screen.contentSlots.forEach { slot -> set(slot, MenuChrome.socket()) }
+            if (screen.chrome) screen.contentSlots.forEach { slot -> set(slot, MenuChrome.socket()) }
 
             slots(screen.contentSlots)
             elements { elements }
             page(current)
-            onGenerate { _, element, _, slot -> item(player, overrides[slot] ?: element, slot) }
-            onPageChange { viewer -> onPage(viewer, this.page) }
+            onGenerate { _, element, _, slot -> item(player, overrides[slot] ?: element, screen) }
+            onPageChange { viewer ->
+                onPage(viewer, this.page)
+                val inventory = viewer.openInventory.topInventory
+                sessions[viewer.uniqueId]?.let { sessions[viewer.uniqueId] = it.copy(inventory = inventory) }
+            }
             onClick { event, element ->
                 // A list cell may carry three gestures. The index is the element's place in the whole list,
                 // which is what a command argument needs, not the page it happens to be on.
-                val index = elements.indexOf(element)
+                val index = UIPaging.index(this.page, perPage, elements.indexOf(element).coerceAtLeast(0))
                 val gesture = gestureOf(element, event)
                 dispatch(player, effectOf(gesture, screen), bindings, event, element, index, values)
             }
@@ -180,15 +212,28 @@ class UIRenderer(private val messages: Messages) {
             screen.buttons.values.filter { visible(player, it, overrides[it.slot]) }.forEach { button ->
                 when (effectOf(button.action, screen)) {
                     // The framework owns the turn, including whether it is available at all.
-                    UIEffect.PagePrevious -> setPreviousPage(button.slot, true) { _, _ ->
-                        item(player, overrides[button.slot] ?: button.asElement(), button.slot)
+                    UIEffect.PagePrevious -> setPreviousPage(button.slot, true) { _, available ->
+                        if (available || screen.layout != ScreenLayout.ATLAS) {
+                            item(player, overrides[button.slot] ?: button.asElement(), screen)
+                        } else MenuChrome.socket()
                     }
-                    UIEffect.PageNext -> setNextPage(button.slot, true) { _, _ ->
-                        item(player, overrides[button.slot] ?: button.asElement(), button.slot)
+                    UIEffect.PageNext -> setNextPage(button.slot, true) { _, available ->
+                        if (available || screen.layout != ScreenLayout.ATLAS) {
+                            item(player, overrides[button.slot] ?: button.asElement(), screen)
+                        } else MenuChrome.socket()
                     }
                     else -> {
                         val element = UIButtons.withActionFrom(overrides[button.slot] ?: button.asElement(), button)
-                        set(button.slot, item(player, element, button.slot))
+                        // The readout cell says where the reader is. On a list that is the page number; a
+                        // module's own readout rides along with it rather than replacing it.
+                        if (screen.layout == ScreenLayout.ATLAS && button.slot == screen.statusSlot) {
+                            set(button.slot) {
+                                val pageLine = messages.text(player, "menu-atlas-page", this.page + 1, pages)
+                                item(player, element.copy(lore = element.lore + pageLine), screen)
+                            }
+                        } else {
+                            set(button.slot, item(player, element, screen))
+                        }
                         onClick(button.slot) { click ->
                             dispatch(player, effectOf(gestureOf(element, click), screen), bindings, click, element, -1, values)
                         }
@@ -201,10 +246,15 @@ class UIRenderer(private val messages: Messages) {
     /**
      * The rail and plinth, for the cells the config left alone.
      *
-     * This is style, not screen data: every Meowo menu has the same bottom row, so it is drawn even when a
-     * screen's file forgets to declare it. A screen that *does* declare a rail cell keeps its own wording.
+     * This is style, not screen data: every legacy Meowo menu has the same bottom row, so it is drawn even
+     * when a screen's file forgets to declare it. A screen that *does* declare a rail cell keeps its own
+     * wording.
+     *
+     * An **atlas** screen is not given one: its footer is part of the map, and a cell the map does not use
+     * is glass — the frame — rather than a button the file forgot to describe.
      */
     private fun defaults(player: Player, screen: UIScreen): Map<Int, ItemStack> {
+        if (screen.layout == ScreenLayout.ATLAS) return emptyMap()
         if (screen.rows != MenuChrome.ROW_RANGE.last) return emptyMap()
         val out = linkedMapOf<Int, ItemStack>()
         MenuChrome.PLINTH_SLOTS.filter { screen.button(it) == null }.forEach { slot ->
@@ -222,25 +272,13 @@ class UIRenderer(private val messages: Messages) {
         return out
     }
 
-    /** A configured function on the head row stands on the house pillar. Style, so not in the config. */
-    private fun pillars(screen: UIScreen): Map<Int, ItemStack> {
-        // A screen that draws its own shape says so; the colonnade would cut across it.
-        if (!screen.pillars) return emptyMap()
-        val heads = MenuChrome.headSlots((1..7).toList()).toSet()
-        val out = linkedMapOf<Int, ItemStack>()
-        screen.buttons.values.filter { it.slot in heads }.forEach { button ->
-            MenuChrome.pillar(button.slot).forEach { (slot, shaft) -> out[slot] = shaft }
-        }
-        return out
-    }
-
     /**
      * The window title, as text.
      *
      * A title is not an item name: TabooLib takes a String and reads its codes, so this path stays legacy
      * rather than going through a component. A list title carries its page numbers.
      */
-    private fun title(player: Player, screen: UIScreen, page: Int = 1, pages: Int = 1) =
+    private fun title(player: Player, screen: UIScreen, page: String = "1", pages: Int = 1) =
         UIText.toLegacy(screen.title) { key ->
             messages.text(player, key, *if (screen.isList) arrayOf(page, pages) else emptyArray())
         }
@@ -267,6 +305,16 @@ class UIRenderer(private val messages: Messages) {
         index: Int = -1,
         values: Map<String, String> = emptyMap(),
     ) {
+        if (effect == UIEffect.None || effect == UIEffect.PagePrevious || effect == UIEffect.PageNext) return
+        val inventory = click?.clickEventOrNull()?.view?.topInventory
+        if (inventory != null) {
+            Bukkit.getScheduler().runTask(plugin, Runnable {
+                if (player.isOnline && player.openInventory.topInventory === inventory) {
+                    dispatch(player, effect, bindings, null, element, index, values)
+                }
+            })
+            return
+        }
         when (effect) {
             // The command may name the element it belongs to: `pomodoro start {index}`.
             is UIEffect.Command -> player.performCommand(UICommand.fill(effect.command, element, index, values))
@@ -286,13 +334,14 @@ class UIRenderer(private val messages: Messages) {
         UIText.resolve(raw, NamedTextColor.GRAY) { key -> messages.component(player, key) }
 
     private fun visible(player: Player, button: UIButton, override: UIAPI.UIElement?): Boolean =
-        UIButtons.visible(button, override, player::hasPermission)
+        UIButtons.visible(button, override, player::hasPermission) &&
+            (button.requiresRoute?.let { routeVisible(player, it) } ?: true)
 
     private fun UIButton.asElement() =
         UIAPI.UIElement(icon, name, lore, action, glint, actionRight, actionShift, permission, color)
 
 
-    private fun item(player: Player, element: UIAPI.UIElement, slot: Int): ItemStack {
+    private fun item(player: Player, element: UIAPI.UIElement, screen: UIScreen): ItemStack {
         // An unknown icon is a config error the loader catches; this fallback exists so an element a *module*
         // supplies at runtime cannot blank a cell out entirely.
         val material = Material.matchMaterial(element.icon.uppercase()) ?: Material.STONE
@@ -301,15 +350,16 @@ class UIRenderer(private val messages: Messages) {
             val name = UIText.resolve(element.name, NamedTextColor.LIGHT_PURPLE) { messages.component(player, it) }
             stack.itemMeta = stack.itemMeta?.apply {
                 // Read once: a cross-module property cannot be smart-cast.
-                val colour = element.color
+                val colour = element.color ?: screen.atlasColor
                 displayName(if (colour == null) name else name.color(TextColor.color(colour)))
+                if (element.name.isBlank()) setHideTooltip(true)
+                if (element.glint) setEnchantmentGlintOverride(true)
                 lore(
                     element.lore.mapNotNull {
                         UIText.resolveLore(it, NamedTextColor.GRAY) { key -> messages.component(player, key) }
                     },
                 )
             }
-            if (element.glint) stack.addUnsafeEnchantment(Enchantment.UNBREAKING, 1)
         }
     }
 }

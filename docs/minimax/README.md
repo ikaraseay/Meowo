@@ -49,22 +49,22 @@
 
 ---
 
-## 当前基线（2026-10-30 实测）
+## 当前基线（2026-12-01 实测）
 
-在干净工作区执行 `./gradlew check build --no-daemon`（三道门禁 `verifyArchitecture`、
+在本地工作区执行 `./gradlew check build --offline`（三道门禁 `verifyArchitecture`、
 `verifyCoverage` 与配置门禁 `ConfigSchemaTest` 已经挂在 `check` 里，见 [06 §7](06-测试与验证.md)）：
 
 | 项目 | 实测值 |
 |---|---|
-| 测试 | **1480 个**，0 failure / 0 error，**0 skipped**（136 个测试类） |
-| 总体行覆盖率 | **82.52%～82.53%**（门禁 ≥ 70%；差的那 0.01% 是聚合的固有性质，见下） |
+| 测试 | **1494 个**，0 failure / 0 error，**0 skipped** |
+| 总体行覆盖率 | **82.02%**（门禁 ≥ 70%） |
 | economy domain 行覆盖率 | **94.74%**（门禁 ≥ 90%） |
-| 语言键 | 中英各 **662** 键（顶层键，不含 `help-header` 块标量里的命令行），键名与占位符完全对齐 |
+| 语言键 | 中英各 **775** 键（顶层键，不含 `help-header` 块标量里的命令行），键名与占位符完全对齐 |
 | 构建 | `BUILD SUCCESSFUL` |
-| 产物 | `core/build/libs/Meowo-1.0.0.jar`（单 jar，含全部 context，约 3.3 MB） |
+| 产物 | `core/build/libs/Meowo-26.0.1.jar`（单 jar，含全部 context，约 3.4 MB） |
 
-分模块（同一次运行）：`agents` 471 · `core` 322 · `chat` 169 · **`platform` 123** ·
-`pomodoro` 80 · `ui` 52 · `economy` 42 · `nametag` 40 · **`invsee` 37** · `mine` 36 ·
+分模块（同一次运行）：`agents` 471 · `core` 324 · `chat` 170 · **`platform` 127** ·
+`pomodoro` 82 · `ui` 57 · `nametag` 40 · **`invsee` 37** · `mine` 36 · `economy` 42 ·
 **`avatar` 26** · `teleport` 23 · `webapi` 19 · `sit` 11 · `shop` 10 · `home` 9 ·
 `shared` 8 · `render` 2。
 
@@ -95,7 +95,7 @@
 > 最坏的形状：**读和写互相矛盾**。现在失效放进 `thenApply` 里，await 返回时缓存已经没了。
 > 同一处模式全仓只此一处（其余 `whenComplete` / `thenAccept` 都是副作用型的，不参与返回值正确性）。
 
-> **`docs/acceptance.md` 已过期。** 它记录的 28 tests / 83.93% / domain 100% 是加入 `teleport` context 之前的历史快照。**以本表的 1480 tests / 82.52%～82.53% / 94.74% 为准**；改动基线时请同步更新这里和 `docs/acceptance.md`。
+> `docs/acceptance.md` 保留历次验收记录，当前测试数与覆盖率以本表为准。改动基线时请同步更新两处。
 >
 > **2026-10-08 新增的 `meowo-invsee`**（`/invsee`）先以「145 行、零测试」接进 `settings.gradle.kts` /
 > `build.gradle.kts`，把总体覆盖率从 84.78% 拉到 82.88%；补齐 37 个测试（`InvseeLayoutTest` 7 /
@@ -141,8 +141,7 @@ GRADLE_USER_HOME="$PWD/.gradle-home" ./gradlew test :core:build verifyArchitectu
 > 并集，而并集里某一行到底算不算覆盖，取决于那一刻有哪些模块的数据在场。逐模块看每个数字都是
 > 稳定的（`meowo-pomodoro` 38.62%、`core` 75.86% …），只有聚合后的总数会抖。
 >
-> **CI 每次都是全新 checkout，所有模块都会重跑，所以 CI 读到的是 82.52%～82.53%**，也就是上面表里
-> 那个数。本地只重跑了部分模块时读到别的数，不是回归，是这个聚合的固有性质。
+> 2026-10-30 的 CI 基线为 82.52%～82.53%。CI 每次都在全新 checkout 运行所有模块，本地只重跑部分模块时会读到略有不同的数。
 >
 > **门禁不受影响**：阈值 70%，实测 82.5%，中间有 12.5 个百分点的余量，而抖动只有 0.02%。
 >
@@ -171,7 +170,7 @@ EOF
 > 这是 iCloud 在构建过程中搬运/加锁 `build/test-results/`。判断方法：直接读 XML 统计，
 > 失败数若为 0，就是环境而非代码；重跑一次同样的命令通常就过。
 
-按测试类分布（共 136 个类，下表是最大的 16 个；`meowo-agents` 一个 context 占了 38 个类、471 个测试）：
+按测试类分布（共 137 个类，下表是最大的 16 个；`meowo-agents` 一个 context 占了 38 个类、471 个测试）：
 
 ```
  132  com.meowo.core.MeowoRuntimeTest

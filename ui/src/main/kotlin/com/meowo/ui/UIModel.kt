@@ -1,6 +1,7 @@
 package com.meowo.ui
 
 import com.meowo.api.UIAPI.UIElement
+import com.meowo.platform.Templates
 
 /**
  * One button of a screen, exactly as the config declares it.
@@ -38,6 +39,7 @@ data class UIButton(
     val permission: String = "",
     /** A colour for the name, as `0xRRGGBB`; null means the screen's default. */
     val color: Int? = null,
+    val requiresRoute: String? = null,
 )
 
 /**
@@ -59,20 +61,45 @@ data class UIScreen(
     val railLore: String = "",
     val plinthName: String = "",
     val plinthLore: String = "",
+    /** Whether to draw the shared crystal frame and bottom rail. */
+    val chrome: Boolean = true,
     /**
-     * Whether a function on the head row stands on a house pillar.
+     * Which layout the screen is drawn in.
      *
-     * The colonnade is the plugin's shape, so it is on by default — but a screen whose own layout is
-     * a **shape** cannot also be a colonnade: the main menu draws a heart, and a pillar shaft under
-     * each of its top lobes would cut straight across it. A screen that draws its own shape turns
-     * this off, in `ui.yml`, next to the cells it draws.
+     * This used to be inferred from the presence of [atlasColor], which made a **colour** decide how a
+     * screen behaves: deleting `atlas-color` from a file to try a different palette would silently turn
+     * `@back` into "previous page" and stop the page number from being drawn. Behaviour and paint are
+     * different facts and they are read from different keys now.
      */
-    val pillars: Boolean = true,
+    val layout: ScreenLayout = ScreenLayout.LEGACY,
+    /** The cell that shows what page this is — the map's own landmark. */
+    val landmarkSlot: Int = DEFAULT_LANDMARK_SLOT,
+    /** The cell that shows where the reader is: the page number on a list, a module's own readout. */
+    val statusSlot: Int = DEFAULT_STATUS_SLOT,
+    val atlasColor: Int? = null,
 ) {
     val isList: Boolean get() = contentSlots.isNotEmpty()
 
     fun button(slot: Int): UIButton? = buttons[slot]
 }
+
+/**
+ * How a screen is laid out.
+ *
+ * The two layouts differ in what `@back` means and where the reader's position is shown. An **atlas**
+ * screen is the map: `@back` goes up one level, and the footer says where the reader is. A **legacy**
+ * screen is an older list layout, where `@back` is the previous page.
+ */
+enum class ScreenLayout {
+    LEGACY,
+    ATLAS,
+}
+
+/** The cell a screen's landmark lives in unless the file says otherwise. */
+const val DEFAULT_LANDMARK_SLOT = 4
+
+/** The cell a screen's readout lives in unless the file says otherwise. */
+const val DEFAULT_STATUS_SLOT = 47
 
 /**
  * The built-in actions the UI module handles itself.
@@ -153,12 +180,14 @@ object UICommand {
         index: Int,
         values: Map<String, String> = emptyMap(),
     ): String {
-        var out = template
-        values.forEach { (key, value) -> out = out.replace("{$key}", value) }
+        val known = values.toMutableMap()
         if (element != null) {
-            out = out.replace("{index}", index.toString()).replace("{name}", element.name)
+            known["index"] = index.toString()
+            known["name"] = element.name
         }
-        return out
+        // One pass over the template: a value that happens to contain another placeholder must not be
+        // scanned again. This is the same rule the language files follow, and the same bug they had.
+        return Templates.fill(template, known)
     }
 }
 

@@ -39,6 +39,8 @@ class UITextAndEffectTest {
     @Test fun `literal text reads ampersand codes as colour`() {
         val component = UIText.resolve("&d◆ 开始", NamedTextColor.GRAY) { Component.text("WRONG") }
         assertEquals("◆ 开始", text(component), "the code must not survive into the tooltip")
+        val translated = UIText.resolve("§7Page 2 / 2", NamedTextColor.GRAY) { Component.text("WRONG") }
+        assertEquals("Page 2 / 2", text(translated))
     }
 
     @Test fun `a blank lore line is dropped rather than becoming an empty tooltip`() {

@@ -64,6 +64,9 @@ class ChatService(
     private val journal: ChatJournal = ChatJournal(host, settings, onLog),
 ) {
     private val rules = RuleSet.fromConfig(settings.literalFilters, settings.regexFilters)
+    internal val nicknames = ChatNicknames(host, ::nicknameAllowed)
+
+    private fun nicknameAllowed(value: String): Boolean = rules.redact(value).hits.isEmpty()
 
     init {
         // A filter that would not compile is **reported**, not thrown. The operator wrote the pattern
@@ -650,6 +653,7 @@ class ChatService(
                 refHover = journal.refHover(player, record),
                 origin = LineOrigin(LineOrigin.Kind.PLAYER, senderName, speakerName),
                 text = record.body,
+                nickname = nicknames.display(sender, senderName),
             )
         }
     }
@@ -700,7 +704,7 @@ class ChatService(
 
         val online = Bukkit.getPlayer(target.uuid)
         if (online == null) {
-            val mail = mailbox.store(sender, senderName, target.uuid, body, now)
+            val mail = mailbox.store(sender, senderName, target.uuid, body, now, nickname = nicknames.display(sender, senderName))
                 ?: return if (sender == target.uuid) Delivery.Refused(Delivery.Reason.SELF)
                     else Delivery.Refused(Delivery.Reason.RATE_LIMIT)
             store?.insert(mail, target.uuid)
@@ -756,6 +760,7 @@ class ChatService(
             refHover = journal.refHover(viewer, record),
             LineOrigin(LineOrigin.Kind.PLAYER, from, to),
             record.body,
+            nickname = nicknames.display(record.authorId, from),
         )
     }
 

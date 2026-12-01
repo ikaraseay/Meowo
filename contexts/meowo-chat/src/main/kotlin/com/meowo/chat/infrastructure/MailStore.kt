@@ -99,10 +99,15 @@ class MailStore(path: Path) : AutoCloseable {
                         body       TEXT NOT NULL,
                         sent_at    INTEGER NOT NULL,
                         is_read    INTEGER NOT NULL DEFAULT 0,
-                        replied    INTEGER NOT NULL DEFAULT 0
+                        replied    INTEGER NOT NULL DEFAULT 0,
+                        nickname   TEXT
                     )
                     """.trimIndent(),
                 )
+                val hasNickname = s.executeQuery("PRAGMA table_info(mail)").use { columns ->
+                    generateSequence { if (columns.next()) columns.getString("name") else null }.any { it == "nickname" }
+                }
+                if (!hasNickname) s.execute("ALTER TABLE mail ADD COLUMN nickname TEXT")
                 // Mailbox listings are always "newest first for this player", and ageing keeps a
                 // bounded box from scanning history that will never be shown again.
                 s.execute("CREATE INDEX IF NOT EXISTS mail_recipient ON mail(recipient, sent_at DESC)")
@@ -118,7 +123,7 @@ class MailStore(path: Path) : AutoCloseable {
     /** Everything held for one recipient, oldest first. */
     fun loadFor(recipient: UUID): CompletableFuture<List<Mail>> = submit {
         connection.prepareStatement(
-            "SELECT id, sender, sender_nm, body, sent_at, is_read, replied FROM mail " +
+            "SELECT id, sender, sender_nm, body, sent_at, is_read, replied, nickname FROM mail " +
                 "WHERE recipient=? ORDER BY sent_at ASC",
         ).use { st ->
             st.setString(1, recipient.toString())
@@ -136,6 +141,7 @@ class MailStore(path: Path) : AutoCloseable {
                         atEpochMillis = rs.getLong(5),
                         read = rs.getInt(6) != 0,
                         replied = rs.getInt(7) != 0,
+                        nickname = rs.getString(8),
                     )
                 }
                 out
@@ -156,8 +162,8 @@ class MailStore(path: Path) : AutoCloseable {
 
     fun insert(mail: Mail, recipient: UUID): CompletableFuture<Unit> = submit {
         connection.prepareStatement(
-            "INSERT OR REPLACE INTO mail (id, recipient, sender, sender_nm, body, sent_at, is_read, replied) " +
-                "VALUES (?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO mail (id, recipient, sender, sender_nm, body, sent_at, is_read, replied, nickname) " +
+                "VALUES (?,?,?,?,?,?,?,?,?)",
         ).use { st ->
             st.setString(1, mail.id.toString())
             st.setString(2, recipient.toString())
@@ -167,6 +173,7 @@ class MailStore(path: Path) : AutoCloseable {
             st.setLong(6, mail.atEpochMillis)
             st.setInt(7, if (mail.read) 1 else 0)
             st.setInt(8, if (mail.replied) 1 else 0)
+            st.setString(9, mail.nickname)
             st.executeUpdate()
         }
         Unit

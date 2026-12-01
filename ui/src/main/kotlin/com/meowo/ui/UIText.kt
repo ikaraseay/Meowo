@@ -19,8 +19,8 @@ import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
  * `&`-codes are read as colours. Keeping both is what lets a screen ship translated while still allowing an
  * operator to type a label straight into the file.
  *
- * The literal path uses the **ampersand** serialiser (`&d`), not the section one (`§d`), because a config
- * file is written by a human: `§` in a YAML file is an invisible character away from being a bug.
+ * Literal values accept ampersand colours from configuration and section codes from
+ * preformatted language messages.
  */
 object UIText {
 
@@ -28,6 +28,7 @@ object UIText {
     private val KEY = Regex("^[a-z0-9][a-z0-9-]*$")
 
     private val AMPERSAND = LegacyComponentSerializer.legacyAmpersand()
+    private val SECTION = LegacyComponentSerializer.legacySection()
 
     fun isKey(raw: String): Boolean = raw.isNotBlank() && !raw.contains('&') && KEY.matches(raw.trim())
 
@@ -41,7 +42,8 @@ object UIText {
         if (isKey(raw)) {
             keys(raw).decoration(TextDecoration.ITALIC, false)
         } else {
-            AMPERSAND.deserialize(raw).colorIfAbsent(color).decoration(TextDecoration.ITALIC, false)
+            val serializer = if ('§' in raw) SECTION else AMPERSAND
+            serializer.deserialize(raw).colorIfAbsent(color).decoration(TextDecoration.ITALIC, false)
         }
 
     /**

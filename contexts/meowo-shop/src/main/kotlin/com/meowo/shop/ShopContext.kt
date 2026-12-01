@@ -124,7 +124,8 @@ class ShopContext(
                 lore = listOf(
                     text(player, "shop-cell-price", host.money(price)),
                     text(player, "shop-cell-held", held),
-                    text(player, "shop-cell-gestures"),
+                    text(player, "menu-atlas-sell-left"),
+                    text(player, "menu-atlas-sell-right"),
                 ),
                 action = "sell all ${ore.name}",
                 actionRight = "sell hand",
@@ -137,7 +138,9 @@ class ShopContext(
             player.uniqueId, SCREEN,
             elements = elements,
             bindings = UIBindings(
-                onBack = { openShop(player) },
+                // No `onBack`: the way back is the screen the player came from, and the UI module knows it.
+                // This context used to remember a section slug of its own, which meant it had to know the
+                // menu's vocabulary — and two different defaults for "where did I come from".
                 onMainMenu = { mainMenu(player) },
                 onClose = { viewing.remove(player.uniqueId); player.closeInventory() },
             ),

@@ -128,9 +128,9 @@ class MeowoRuntimeTest {
         server.dispatchCommand(player,"meowo menu"); balance(player.uniqueId)
         val page=requireNotNull(ui.page) { "the menu must be opened through the UI service" }
         assertEquals(6,page.rows)
-        assertEquals(Material.GOLD_NUGGET,page.buttons[24]!!.item.type)
+        assertEquals(Material.GOLD_NUGGET,page.buttons[25]!!.item.type)
         // zh_CN must not fall back to the English title.
-        assertTrue(page.title.contains("菜单"), "the menu title must follow the language file, was: ${page.title}")
+        assertTrue(page.title.contains("总览"), "the menu title must follow the language file, was: ${page.title}")
         configure { it.set("contexts.economy",false); it.set("contexts.menu",false) }
         server.dispatchCommand(server.consoleSender,"meowo reload")
         assertNull(Bukkit.getServicesManager().load(EconomyAPI::class.java))
@@ -145,11 +145,11 @@ class MeowoRuntimeTest {
         server.dispatchCommand(player,"meowo menu"); balance(player.uniqueId)
         // The window is the UI service's, so its title is what the service was asked for.
         val english=requireNotNull(ui.page) { "the menu must be opened through the UI service" }
-        assertTrue(english.title.contains("Menu"),"an English client must get the English title, was: ${english.title}")
+        assertTrue(english.title.contains("Overview"),"an English client must get the English title, was: ${english.title}")
         player.setLocale(Locale.SIMPLIFIED_CHINESE)
         server.dispatchCommand(player,"meowo menu"); balance(player.uniqueId)
         val chinese=requireNotNull(ui.page) { "the menu must be reopened through the UI service" }
-        assertTrue(chinese.title.contains("菜单"),"switching the client back must restore the Chinese title, was: ${chinese.title}")
+        assertTrue(chinese.title.contains("总览"),"switching the client back must restore the Chinese title, was: ${chinese.title}")
     }
     @Test fun `each player reads messages in their own client language`() {
         val zh = addPlayer("ZhUser")

@@ -618,20 +618,11 @@ class PomodoroContext(
                     return@mainThread
                 }
                 galleryPages[player.uniqueId] = presets
-                val pages = ((presets.size + PAGE_SIZE - 1) / PAGE_SIZE).coerceAtLeast(1)
                 ui()?.openList(
                     player.uniqueId, SCREEN_GALLERY,
                     elements = presets.mapIndexed { index, preset -> cells.preset(player, preset, index) },
                     page = requested,
-                    overrides = buildMap {
-                        // The count and page number are data, so they are an override rather than config.
-                        put(
-                            CELL_STATUS,
-                            cells.galleryCore(player, presets.size, settings.customPresetLimit, requested + 1, pages),
-                        )
-                        // On the last page the next cell has nowhere to go, so it says where paging stands.
-                        if (requested + 1 >= pages) put(CELL_LAST_PAGE, cells.lastPageTile(player, requested + 1, pages))
-                    },
+                    overrides = mapOf(CELL_STATUS to cells.galleryCore(player, presets.size, settings.customPresetLimit)),
                     bindings = UIBindings(
                         onBack = { openMainMenu(player) },
                         onMainMenu = { openMainMenuOfPlugin(player) },
@@ -639,20 +630,6 @@ class PomodoroContext(
                     ),
                 )
             }
-        }
-    }
-
-    /** Left-click on the start pillar: resume a held timer, otherwise choose a preset to begin. */
-    private fun startOrResume(player: Player) {
-        val session = sessionService.get(player.uniqueId)
-        when {
-            session?.state == SessionState.PAUSED -> resume(player)
-            session != null && session.isActive -> {
-                play(player) { it.uiFail }
-                host.messages.send(player, "pomodoro-already-running")
-                openGallery(player, 0)
-            }
-            else -> openGallery(player, 0)
         }
     }
 
@@ -771,7 +748,7 @@ class PomodoroContext(
             // A new preset and an edited one are the same screen; the wording is what differs, and that is
             // state rather than config.
             title = if (draft.creating) host.messages.text(player, "pomodoro-editor-new-title", draft.working.name) else null,
-            overrides = mapOf(CELL_STATUS to cells.preview(player, draft.working, draft.creating)),
+            overrides = mapOf(CELL_PREVIEW to cells.preview(player, draft.working, draft.creating)),
             bindings = UIBindings(
                 onBack = { click(player); cancelEdit(player) },
                 onMainMenu = { openMainMenuOfPlugin(player) },
@@ -1114,16 +1091,18 @@ class PomodoroContext(
         const val SCREEN_EDITOR = "pomodoro-editor"
 
         /** The four cells whose content follows the session or the preferences. */
-        const val CELL_STATUS = 4
-        const val CELL_START = 10
-        const val CELL_BOSSBAR = 37
-        const val CELL_TITLE = 38
-
-        /** How many presets the gallery shows at once; must match `content-slots` in `ui.yml`. */
-        const val PAGE_SIZE = 28
-
-        /** The gallery's bottom-right cell, which shows the page position when there is no next page. */
-        const val CELL_LAST_PAGE = 52
+        /**
+         * The cells this context fills in.
+         *
+         * They are the cells `ui.yml` declares, and nothing else: a module writes to the slot the
+         * **config** uses, so reading the config tells you which cell the module means. There used to be a
+         * mapping layer between the two, and reading the config could not tell you where a value landed.
+         */
+        const val CELL_STATUS = 47
+        const val CELL_PREVIEW = 4
+        const val CELL_START = 21
+        const val CELL_BOSSBAR = 38
+        const val CELL_TITLE = 40
 
         /** Every 20 ticks, i.e. once a second — the granularity of the countdown itself. */
         const val TICK_PERIOD = 20L
