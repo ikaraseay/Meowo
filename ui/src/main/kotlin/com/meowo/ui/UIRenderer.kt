@@ -4,6 +4,7 @@ import com.meowo.api.UIAPI.UIElement
 import com.meowo.api.UIBindings
 import com.meowo.platform.MenuChrome
 import com.meowo.platform.Messages
+import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
@@ -62,6 +63,8 @@ class UIRenderer(
     private val favoritesKey = NamespacedKey(plugin, "menu-favorites")
     /** The command that puts the held item into the chat; the menu context owns what it says. */
     private val handAction = "meowo menu hand"
+    /** The line the corner item wears: what clicking it does. */
+    private val handHint = "menu-hand-hint"
     private val catalog = layout.screens.values.flatMap { it.buttons.values }
         .filter { it.favorite != null }.groupBy { it.favorite!! }
 
@@ -319,8 +322,35 @@ class UIRenderer(
         }
         val slot = MenuChrome.BACKPACK_HAND_SLOT
         session.backpack[slot] = Cell(UIElement(hand.type.name, "", action = handAction))
-        panes[slot] = hand
+        panes[slot] = withHint(player, hand)
         session.paintedHand = hand.clone()
+    }
+
+    /**
+     * The corner item wears one extra line: what a click on it does.
+     *
+     * The item is the player's own, so its lore is the player's own too — and a cell that looks
+     * like an ordinary stack would read as "this is just the item", with nothing to say that
+     * clicking it puts it on the screen for everyone else. One line of dark gray, below the
+     * player's own lore, so it never hides what the item actually says.
+     */
+    internal fun withHint(player: Player, hand: ItemStack): ItemStack {
+        return applyHint(hand, messages.component(player, handHint))
+    }
+
+    /**
+     * The same, with the line already in hand.
+     *
+     * Split so the shape of the change can be tested without a language bundle: the line is the
+     * only thing this adds, and the line is a string.
+     */
+    internal fun applyHint(hand: ItemStack, hint: Component): ItemStack {
+        val shown = hand.clone()
+        val meta = shown.itemMeta ?: return shown
+        // Paper's `lore()` takes components; the `lore` property would be the legacy strings.
+        meta.lore(meta.lore().orEmpty() + hint)
+        shown.itemMeta = meta
+        return shown
     }
 
     /**

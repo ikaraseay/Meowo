@@ -2,11 +2,14 @@ package com.meowo.ui
 
 import com.meowo.platform.MenuChrome
 import com.meowo.platform.Messages
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Material
 import org.bukkit.inventory.ItemStack
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockbukkit.mockbukkit.MockBukkit
@@ -39,6 +42,9 @@ class UIRendererHandTest {
 
     private fun player(): PlayerMock = server.addPlayer()
 
+    private fun plain(component: Component): String =
+        PlainTextComponentSerializer.plainText().serialize(component)
+
     @Test fun `the corner shows the stack in the player's hand`() {
         val player = player()
         player.inventory.setItemInMainHand(ItemStack(Material.TORCH, 42))
@@ -51,6 +57,28 @@ class UIRendererHandTest {
 
     @Test fun `an empty hand shows nothing`() {
         assertNull(renderer.handItem(player()), "there is no item to show")
+    }
+
+    /**
+     * The corner says what a click on it does.
+     *
+     * Without the line the cell is just a stack in a corner: the player has no reason to believe
+     * that clicking it puts the item on the screen for everybody else.
+     */
+    @Test fun `the corner wears a line saying what clicking it does`() {
+        val player = player()
+        val torch = ItemStack(Material.TORCH, 42)
+        val meta = torch.itemMeta!!
+        meta.lore(listOf(Component.text("a line of lore")))
+        torch.itemMeta = meta
+        player.inventory.setItemInMainHand(torch)
+
+        val shown = renderer.applyHint(renderer.handItem(player)!!, Component.text("click to show"))
+
+        val lore = shown.itemMeta?.lore().orEmpty()
+        assertEquals(2, lore.size, "the item keeps its own lore and gains one line: $lore")
+        assertEquals("a line of lore", plain(lore.first()), "the item's own lore comes first")
+        assertEquals("click to show", plain(lore.last()), "and the hint follows it")
     }
 
     /** The corner is the last cell of the hotbar row, so it is the one a player finds without looking. */

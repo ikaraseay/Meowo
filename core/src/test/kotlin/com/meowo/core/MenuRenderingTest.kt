@@ -3,6 +3,7 @@ package com.meowo.core
 import com.meowo.api.UIAPI
 import com.meowo.platform.MenuChrome
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
@@ -127,6 +128,31 @@ class MenuRenderingTest {
         assertTrue(said.contains("Hand torch"), "the item's name must reach the chat: $said")
         assertTrue(said.contains("a line of lore"), "and its lore: $said")
         assertTrue(said.contains("42"), "and the amount: $said")
+    }
+
+    /**
+     * The chat line carries the **item itself**, not a sentence about it.
+     *
+     * The reader hovers the name and the client renders the genuine tooltip — the real name, the
+     * real lore, the enchantments. A line that only says "torch" is a description; a line with the
+     * item on it is the item.
+     */
+    @Test fun `the shared item carries the real item as a hover card`() {
+        val watcher = server.addPlayer("Watcher")
+        val torch = ItemStack(Material.DIAMOND_SWORD)
+        val meta = torch.itemMeta!!
+        meta.displayName(Component.text("Old Sword"))
+        meta.lore(listOf(Component.text("a line of lore")))
+        torch.itemMeta = meta
+        player.inventory.setItemInMainHand(torch)
+
+        server.dispatchCommand(player, "meowo menu hand")
+
+        val wire = generateSequence { watcher.nextComponentMessage() }
+            .map { GsonComponentSerializer.gson().serialize(it) }
+            .joinToString("\n")
+        assertTrue(wire.contains("show_item"), "the item must hang on the name: $wire")
+        assertTrue(wire.contains("minecraft:diamond_sword"), "and it must be the real item: $wire")
     }
 
     /** An empty hand has nothing to show, so the clicker is told rather than the whole server. */

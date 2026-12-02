@@ -13,8 +13,10 @@ import com.meowo.platform.ChatLine
 import com.meowo.platform.PlatformHost
 import com.meowo.platform.Route
 import com.meowo.shared.lifecycle.Context
+import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.event.ClickEvent
+import net.kyori.adventure.text.event.HoverEvent
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Bukkit
 import org.bukkit.Material
@@ -24,6 +26,7 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerSwapHandItemsEvent
+import org.bukkit.inventory.ItemStack
 import org.bukkit.plugin.ServicePriority
 import java.util.Locale
 import java.util.UUID
@@ -142,12 +145,16 @@ class MenuContext(private val host: PlatformHost) : Context, Listener, MenuAPI {
      * The item in the player's hand, shown to everyone.
      *
      * The backpack's bottom-right corner holds what the player is carrying, and clicking it puts
-     * the item and its lore in the chat — the same way sharing a page does. The name and the lore
-     * are read from the stack itself, so the chat shows what the player is really holding rather
-     * than a description of it.
+     * the item and its lore in the chat — the same way sharing a page does.
      *
-     * The item's text is cleaned of click and hover events on the way out: an item name is text,
-     * and text that runs a command when somebody clicks it is not a name.
+     * "The item" means the item itself, not a sentence about it: the name carries the stack as a
+     * hover card, so the reader sees the genuine tooltip — the real name, the real lore, the
+     * enchantments, the attributes — rendered by the client, exactly as the player holds it. The
+     * lore is repeated as text underneath for the readers who never hover anything.
+     *
+     * The item's own text is cleaned of click and hover events on the way out: an item name is
+     * text, and text that runs a command when somebody clicks it is not a name. The hover card is
+     * ours — it carries the stack, not a command — so it is added after the cleaning.
      */
     private fun showHand(player: Player) {
         val item = player.inventory.itemInMainHand
@@ -156,7 +163,9 @@ class MenuContext(private val host: PlatformHost) : Context, Listener, MenuAPI {
             return
         }
         val meta = item.itemMeta
-        val name = ChatLine.withoutEvents(meta?.displayName() ?: Component.text(item.type.name))
+        // An unnamed item is named by the client ("Torch"), not by this code ("TORCH").
+        val named = meta?.displayName() ?: Component.translatable(item.type.translationKey())
+        val name = ChatLine.withoutEvents(named).hoverEvent(itemCard(item))
         val lore = meta?.lore().orEmpty().map { ChatLine.withoutEvents(it) }
         for (recipient in Bukkit.getOnlinePlayers()) {
             val line = host.messages.component(recipient, "menu-hand-share", player.name)
@@ -166,6 +175,21 @@ class MenuContext(private val host: PlatformHost) : Context, Listener, MenuAPI {
             lore.forEach { recipient.sendMessage(Component.text("  · ", NamedTextColor.DARK_GRAY).append(it)) }
         }
     }
+
+    /**
+     * The item, as a card the client renders.
+     *
+     * Paper builds it from the stack itself, so the reader sees the genuine tooltip: the real
+     * name, the real lore, the enchantments, the attributes. Where the server cannot build that
+     * card, the item still goes on the line — the vanilla card of the same item and amount is
+     * better than no card, and the name and the lore are on the line either way.
+     */
+    private fun itemCard(item: ItemStack): HoverEvent<*> =
+        try {
+            item.asHoverEvent()
+        } catch (error: RuntimeException) {
+            HoverEvent.showItem(Key.key(item.type.key.toString()), item.amount)
+        }
 
     private fun runChatShortcut(player: Player, command: String) {
         if (!host.commands.isVisible(player, command)) {
