@@ -34,6 +34,7 @@ import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerMoveEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerTeleportEvent
+import org.bukkit.inventory.Inventory
 import org.bukkit.scheduler.BukkitTask
 import java.util.Locale
 import java.util.UUID
@@ -117,8 +118,7 @@ class PomodoroContext(
      */
     private val galleryPages = mutableMapOf<UUID, List<Preset>>()
 
-    /** The gallery page the menu framework last reported, so a reopen resumes where the player was. */
-    private val galleryPage = mutableMapOf<UUID, Int>()
+    private val presetMenuRequests = mutableMapOf<UUID, Any>()
 
     /**
      * Which pomodoro screen each player is looking at, so a change that happens behind it can be
@@ -195,7 +195,7 @@ class PomodoroContext(
         drafts.clear()
         namePrompts.clear()
         galleryPages.clear()
-        galleryPage.clear()
+        presetMenuRequests.clear()
         openScreens.clear()
         presetService = null
         focusLog = null
@@ -408,7 +408,7 @@ class PomodoroContext(
         drafts.remove(event.player.uniqueId)
         namePrompts.remove(event.player.uniqueId)
         galleryPages.remove(event.player.uniqueId)
-        galleryPage.remove(event.player.uniqueId)
+        presetMenuRequests.remove(event.player.uniqueId)
         openScreens.remove(event.player.uniqueId)
     }
 
@@ -477,26 +477,7 @@ class PomodoroContext(
 
     override fun isActive(player: Player): Boolean = active.get()
 
-    /**
-     * The colonnade: seven crystal heads, one per function.
-     *
-     * Unlike the gallery this page needs no preset list, so it opens **synchronously** — a pillar
-     * screen that waits on a database read before it appears feels broken in a way a list does not.
-     */
-    override fun openMainMenu(player: Player) {
-        openScreens[player.uniqueId] = Screen.MAIN
-        ui()?.open(
-            player.uniqueId, SCREEN_MAIN,
-            overrides = colonnadeCells(player),
-            bindings = UIBindings(
-                // The glass says "back" and the bedrock floor says "main menu"; on the root both lead to the
-                // plugin's main menu, because there is no parent above it.
-                onBack = { openMainMenuOfPlugin(player) },
-                onMainMenu = { openMainMenuOfPlugin(player) },
-                onClose = { click(player); player.closeInventory() },
-            ),
-        )
-    }
+    override fun openMainMenu(player: Player) = openPresetMenu(player, Screen.MAIN, 0)
 
     /**
      * The colonnade's variable cells.
@@ -606,26 +587,36 @@ class PomodoroContext(
     /** `/pomodoro presets` — straight to the gallery, without passing through the colonnade. */
     override fun openPresets(player: Player) = openGallery(player, 0)
 
-    /** The gallery is a list, so it waits for the database rather than blocking the click. */
-    private fun openGallery(player: Player, requested: Int) {
+    private fun openGallery(player: Player, requested: Int) = openPresetMenu(player, Screen.GALLERY, requested)
+
+    private fun openPresetMenu(player: Player, screen: Screen, page: Int) {
         val service = presetService ?: return
-        openScreens[player.uniqueId] = Screen.GALLERY
-        galleryPage[player.uniqueId] = requested
-        service.list(player.uniqueId).whenComplete { presets, error ->
+        val viewer = player.uniqueId
+        val previousInventory: Inventory? = player.openInventory.topInventory
+        val request = Any()
+        presetMenuRequests[viewer] = request
+        service.list(viewer).whenComplete { presets, error ->
             host.mainThread(active::get) {
+                if (!presetMenuRequests.remove(viewer, request) || !player.isOnline ||
+                    player.openInventory.topInventory != previousInventory
+                ) return@mainThread
                 if (error != null) {
                     host.plugin.logger.log(Level.WARNING, "Pomodoro preset load failed", error)
                     host.messages.send(player, "internal-error")
                     return@mainThread
                 }
-                galleryPages[player.uniqueId] = presets
+                val main = screen == Screen.MAIN
+                val entries = presets.withIndex().let { if (main) it.sortedBy { entry -> entry.value.builtin } else it.toList() }
+                galleryPages[viewer] = presets
+                openScreens[viewer] = screen
                 ui()?.openList(
-                    player.uniqueId, SCREEN_GALLERY,
-                    elements = presets.mapIndexed { index, preset -> cells.preset(player, preset, index) },
-                    page = requested,
-                    overrides = mapOf(CELL_READOUT to cells.galleryCore(player, presets.size, settings.customPresetLimit)),
+                    viewer, if (main) SCREEN_MAIN else SCREEN_GALLERY,
+                    elements = entries.map { (index, preset) -> cells.preset(player, preset, index) },
+                    page = page,
+                    overrides = if (main) colonnadeCells(player) else
+                        mapOf(CELL_READOUT to cells.galleryCore(player, presets.size, settings.customPresetLimit)),
                     bindings = UIBindings(
-                        onBack = { openMainMenu(player) },
+                        onBack = { if (main) openMainMenuOfPlugin(player) else openMainMenu(player) },
                         onMainMenu = { openMainMenuOfPlugin(player) },
                         onClose = { click(player); player.closeInventory() },
                     ),

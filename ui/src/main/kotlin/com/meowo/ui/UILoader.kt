@@ -53,12 +53,16 @@ object UILoader {
             // than a merge the operator has to reason about.
             val shippedScreen = shipped.getConfigurationSection("screens.$id")
             val operatorScreen = operator?.getConfigurationSection("screens.$id")
-            // One exception, and it is not a preference: a screen with **no buttons at all** is an empty
+            // A screen with **no buttons at all** is an empty
             // menu. Nobody customises a menu into nothing on purpose — it means the block was truncated,
             // hand-written without its cells, or left over from an older layout. Falling back to the
             // shipped screen is the difference between a menu and a wall of glass.
             val section = when {
                 operatorScreen == null -> shippedScreen
+                id == "pomodoro" && operatorScreen.getIntegerList("content-slots").isEmpty() && shippedScreen?.isSet("content-slots") == true -> {
+                    warnings += "screen '$id': the operator's block has no preset grid; the shipped screen was used"
+                    shippedScreen
+                }
                 operatorScreen.hasButtons() -> operatorScreen
                 else -> {
                     if (shippedScreen != null && shippedScreen.hasButtons()) {

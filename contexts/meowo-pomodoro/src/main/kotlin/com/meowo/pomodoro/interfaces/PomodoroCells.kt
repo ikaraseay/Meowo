@@ -90,8 +90,7 @@ class PomodoroCells(private val messages: Messages) {
     /**
      * A preset, with its three gestures.
      *
-     * `{index}` rather than the name: the cell was clicked in a list, and the index is what the command
-     * vocabulary takes. The name is for the player to read, the index is for the button to send.
+     * The index addresses the loaded preset snapshot even when a screen displays it in a different order.
      */
     fun preset(player: Player, preset: Preset, index: Int): UIAPI.UIElement {
         val builtin = preset.builtin
@@ -107,10 +106,10 @@ class PomodoroCells(private val messages: Messages) {
                 text(player, "pomodoro-gallery-start-hint"),
                 text(player, if (builtin) "pomodoro-gallery-copy-hint" else "pomodoro-gallery-edit-hint"),
             ) + if (builtin) emptyList() else listOf("pomodoro-gallery-delete-hint"),
-            action = "pomodoro preset start {index}",
+            action = "pomodoro preset start $index",
             glint = preset.enchanted,
-            actionRight = if (builtin) "pomodoro preset copy {index}" else "pomodoro preset edit {index}",
-            actionShift = if (builtin) null else "pomodoro preset delete {index}",
+            actionRight = if (builtin) "pomodoro preset copy $index" else "pomodoro preset edit $index",
+            actionShift = if (builtin) null else "pomodoro preset delete $index",
         )
     }
 

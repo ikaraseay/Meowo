@@ -148,7 +148,7 @@ interface AvatarAPI {
 
 菜单那两格（`30` 幻翼 / `32` 体型）的内容是**随玩家变**的，所以是 `overrides`：
 
-- **幻翼格**的名字跟着开关走（`menu-item-phantom-on` / `-off`）；
+- **幻翼格**的名字跟着开关走（`menu-phantom-spawn-blocked` / `menu-phantom-spawn-normal`）；
 - **体型格**的 lore 带着当前倍数。
 
 **名字与静态 lore 传的是语言键，不是成品文字。** 键走的是 UI 模块那条路，只有那条路认 `§` 颜色码；

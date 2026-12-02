@@ -803,7 +803,7 @@ class HomeContext(private val host: PlatformHost, private val settings: HomeSett
             icon=home.item,
             name="#${home.slot} ${home.name}",
             lore=listOf("${home.worldName} · ${home.x.toInt()}, ${home.y.toInt()}, ${home.z.toInt()}",distance,
-                text(player,if(home.visible) "home-visible" else "home-hidden"),text(player,"home-icon-detail",home.style),text(player,"home-list-help")),
+                text(player,"home-icon-detail",home.style)),
             color=home.color,
         )
     }

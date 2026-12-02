@@ -129,6 +129,14 @@ class HomeIntegrationTest {
         // Six rows is the house minimum: the confirmation asked for three, and a three-row chest has no
         // bottom row to put the rail on — which is why the exit was silently missing rather than wrong.
         assertEquals(6,ui.page!!.rows)
+        val preview = ui.page!!.buttons.getValue(13)
+        assertEquals("@none", preview.action)
+        assertTrue(preview.item.itemMeta.lore().orEmpty().none {
+            net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(it).let { line ->
+                line.contains("左键") || line.contains("右键") || line.contains("点击")
+            }
+        })
+        assertEquals(Material.LIME_CONCRETE, ui.page!!.buttons.getValue(CONFIRM_YES).item.type)
         create();assertEquals(BigDecimal("9500.00"),balance());assertEquals(BigDecimal("500.00"),settlement().treasury().await())
         assertTrue(packets.any { it.first=="track" && it.second.slot==1 })
         command("rename","1","樱花之家");pump { context.homes(player.uniqueId)[0].name=="樱花之家" }

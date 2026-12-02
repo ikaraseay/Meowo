@@ -512,6 +512,8 @@ menu-item-share-lore: "§7Post a clickable link to this page in chat."
 menu-share-line: "§f{0} §7shared §d{1} "
 menu-share-open: "§b[Open page]"
 menu-share-cooldown: "§7Please wait 5 seconds between shares."
+menu-hand-share: "§f{0} §7shows the item in their hand"
+menu-hand-empty: "§7Your hand is empty."
 menu-item-spawn: "Return to Spawn"
 menu-item-spawn-lore: "§7Teleport to the server spawn."
 menu-item-commands: "Command Help"
@@ -596,9 +598,9 @@ menu-item-heart-lore: "§8The outline of the heart. Clicking this does nothing."
 # The night phantoms: a switch, so the name follows the state.
 # This is the **vanilla** "stay up and a phantom comes" mechanic, switched off for this player.
 menu-item-phantom: "Phantom"
-menu-item-phantom-on: "§d✦ Phantom · will not come"
-menu-item-phantom-off: "§8Phantom · will come"
-menu-item-phantom-lore: "§7Vanilla sends a phantom after anyone who stays up. Switch this on and it stops."
+menu-phantom-spawn-blocked: "§dPrevent phantom spawns · On"
+menu-phantom-spawn-normal: "§8Prevent phantom spawns · Off"
+menu-phantom-spawn-lore: "§7When enabled, prevents phantom spawns triggered by your lack of sleep."
 menu-item-phantom-hint: "§8Left click to switch it on and off"
 # The size: left click bigger, right click smaller, shift+left back to normal.
 # This line carries the current number, so it cannot be a language key (a key is looked up without

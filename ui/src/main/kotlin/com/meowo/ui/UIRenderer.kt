@@ -53,11 +53,15 @@ class UIRenderer(
         val backpack: MutableMap<Int, Cell> = mutableMapOf(),
         var backpackPage: BackpackPage? = null,
         var syncBackpack: (() -> Unit)? = null,
+        /** The hand item the backpack's corner shows, so a change of hand can be noticed. */
+        var paintedHand: ItemStack? = null,
     )
 
     private val sessions = mutableMapOf<UUID, Session>()
     private val overlay = BackpackOverlay(plugin)
     private val favoritesKey = NamespacedKey(plugin, "menu-favorites")
+    /** The command that puts the held item into the chat; the menu context owns what it says. */
+    private val handAction = "meowo menu hand"
     private val catalog = layout.screens.values.flatMap { it.buttons.values }
         .filter { it.favorite != null }.groupBy { it.favorite!! }
 
@@ -212,7 +216,7 @@ class UIRenderer(
         val listCells = session.elements.drop(first).take(slots.size).mapIndexedNotNull { offset, entry ->
             val slot = slots[offset]
             if (slot in cells) return@mapIndexedNotNull null
-            val shown = session.overrides[slot] ?: entry
+            val shown = session.overrides[slot]?.takeIf { screen.button(slot) == null } ?: entry
             if (!shown.hidden && (shown.permission.isBlank() || player.hasPermission(shown.permission))) {
                 slot to Cell(shown.copy(action = entry.action, actionShift = entry.actionShift, actionRight = entry.actionRight), first + offset)
             } else null
@@ -293,7 +297,61 @@ class UIRenderer(
             items.zip(slots)
                 .forEach { (element, slot) -> place(slot, Cell(element), page.screen) }
         }
+        paintHand(player, session, panes)
         session.syncBackpack = overlay.attach(player, session.inventory.size, panes)
+    }
+
+    /**
+     * The bottom-right corner of the backpack shows what the player is holding.
+     *
+     * The item itself — icon, amount and all — rather than a picture of it: the corner is a
+     * **showcase**, and a showcase that lied about the stack size would be worse than none. Clicking
+     * it puts the item and its lore in the chat, the way sharing a page does.
+     *
+     * An empty hand leaves the pink pane where it was, because that pane is still the way out of
+     * the menu and a menu that cannot be closed is a trap.
+     */
+    private fun paintHand(player: Player, session: Session, panes: MutableList<ItemStack>) {
+        val hand = handItem(player)
+        if (hand == null) {
+            session.paintedHand = null
+            return
+        }
+        val slot = MenuChrome.BACKPACK_HAND_SLOT
+        session.backpack[slot] = Cell(UIElement(hand.type.name, "", action = handAction))
+        panes[slot] = hand
+        session.paintedHand = hand.clone()
+    }
+
+    /**
+     * The item the corner shows: the stack in the player's hand, or nothing.
+     *
+     * The **stack** rather than a picture of it, so the amount on the corner is the amount in the
+     * hand. A showcase that lied about the stack size would be worse than none.
+     */
+    internal fun handItem(player: Player): ItemStack? =
+        player.inventory.itemInMainHand.takeIf { it.type != Material.AIR }?.clone()
+
+    /**
+     * Repaints the backpack of every open menu whose hand item changed.
+     *
+     * A player can scroll their hotbar with a menu open, so the corner would otherwise show the
+     * item they were holding when the menu opened.
+     */
+    fun refreshHands() {
+        sessions.forEach { (viewer, session) ->
+            val player = Bukkit.getPlayer(viewer) ?: return@forEach
+            if (!session.screen.centered) return@forEach
+            val hand = handItem(player)
+            val painted = session.paintedHand
+            val unchanged = when {
+                painted == null -> hand == null
+                hand == null -> false
+                else -> painted.isSimilar(hand)
+            }
+            if (unchanged) return@forEach
+            paintBackpack(player, session)
+        }
     }
 
     private fun toggleFavorite(player: Player, session: Session, id: String, remove: Boolean) {

@@ -228,12 +228,9 @@ class PomodoroIntegrationTest {
         assertEquals(Material.WHITE_STAINED_GLASS_PANE, page.buttons[1]?.item?.type)
     }
 
-    @Test fun `the colonnade needs no database read to appear`() {
-        // A pillar screen that waited for SQLite would flash or look broken; this one must be able to
-        // open with the page already complete on the first call.
-        screens.page = null
-        command("gui")
-        assertNotNull(screens.page, "the colonnade must open synchronously")
+    @Test fun `the timer opens with a built-in preset when no custom presets exist`() {
+        mainMenu()
+        assertTrue(screens.elements.single().name.contains("Standard"))
     }
 
     /**

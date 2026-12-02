@@ -177,8 +177,9 @@ screens:
     title: pomodoro-main-title
     layout: atlas
     atlas-color: 0xD6B0FF
+    content-slots: *grid
     buttons:
-      <<: [*nav, *readout]
+      <<: [*nav, *paging, *readout]
       9: { <<: *nav-overview, glint: true }
       50: { icon: PAPER, name: pomodoro-status-name, action: "@none" }
       12: { icon: WRITABLE_BOOK, name: pomodoro-action-create, lore: [pomodoro-do-create, menu-nav-open], action: "pomodoro create" }

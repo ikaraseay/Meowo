@@ -95,16 +95,25 @@ class AvatarIntegrationTest {
 
     @Test fun `the menu says which way the switch is`() {
         val player = addPlayer("Owner")
+        val file = plugin.dataFolder.resolve("lang/zh_CN.yml")
+        YamlConfiguration.loadConfiguration(file).apply {
+            set("menu-item-phantom-lore", "让一只幻翼跟着你")
+            set("menu-phantom-spawn-lore", null)
+            save(file)
+        }
+        runtime.messages.load("zh_CN")
         server.dispatchCommand(player, "meowo menu settings")
         server.scheduler.performTicks(1)
         val cell = requireNotNull(requireNotNull(ui.page) { "the menu must be opened through the UI service" }.buttons[30])
-        assertTrue(plain(cell).contains("会来找你"), "the menu must say the phantoms still come: ${plain(cell)}")
+        assertEquals("阻止幻翼生成 · 已关闭", plain(cell))
+        val lore = cell.item.itemMeta.lore().orEmpty().map { PlainTextComponentSerializer.plainText().serialize(it) }
+        assertTrue(lore.any { it.contains("因你长时间未睡觉而触发的幻翼生成") })
 
         server.dispatchCommand(player, "meowo phantom")
         server.dispatchCommand(player, "meowo menu settings")
         server.scheduler.performTicks(1)
         val again = requireNotNull(requireNotNull(ui.page).buttons[30])
-        assertTrue(plain(again).contains("不会来找你"), "the menu must say the phantoms stay away: ${plain(again)}")
+        assertEquals("阻止幻翼生成 · 已开启", plain(again))
     }
 
     /**
@@ -123,14 +132,14 @@ class AvatarIntegrationTest {
         server.dispatchCommand(player, "meowo menu settings")
         server.scheduler.performTicks(1)
         val before = requireNotNull(requireNotNull(ui.page).buttons[30])
-        assertTrue(plain(before).contains("会来找你"), "the cell starts off: ${plain(before)}")
+        assertEquals("阻止幻翼生成 · 已关闭", plain(before))
 
         val repaints = ui.refreshes
         ui.click(30)
 
         assertTrue(ui.refreshes > repaints, "the menu must be repainted after the click")
         val after = requireNotNull(requireNotNull(ui.page).buttons[30])
-        assertTrue(plain(after).contains("不会来找你"), "the cell must say the new state: ${plain(after)}")
+        assertEquals("阻止幻翼生成 · 已开启", plain(after))
     }
 
     @Test fun `the size is reported and the menu shows it`() {

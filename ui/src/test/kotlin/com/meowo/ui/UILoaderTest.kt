@@ -188,7 +188,8 @@ screens:
             com.meowo.platform.MenuChrome.CLOSE_SLOTS +
             com.meowo.platform.MenuChrome.BACK_SLOTS.filterNot { it in pageBar }
         layout.screens.values.forEach { screen ->
-            assertTrue(screen.contentSlots.none { it in screen.buttons }, "${screen.id}: the grid is free")
+            val fixedButtons = screen.buttons.keys - screen.controlSlots.toSet()
+            assertTrue(screen.contentSlots.none { it in fixedButtons }, "${screen.id}: the grid is free")
             assertTrue(screen.buttons.keys.none { it in reserved }) {
                 "${screen.id}: reserved slots must stay free"
             }

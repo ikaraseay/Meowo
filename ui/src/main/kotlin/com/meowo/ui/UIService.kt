@@ -63,6 +63,17 @@ class UIService(
         Bukkit.getPluginManager().registerEvents(renderer, host.plugin)
     }
 
+    /**
+     * The hand corner of the backpack follows the player's hand.
+     *
+     * A player can scroll their hotbar while a menu is open, so the corner would otherwise keep
+     * showing whatever was in the hand when the menu opened. Once a second is enough: the item
+     * changes on a click, not on a timer.
+     */
+    private val handTicker = Bukkit.getScheduler().runTaskTimer(
+        host.plugin, Runnable { renderer.refreshHands() }, HAND_PERIOD, HAND_PERIOD,
+    )
+
     override fun open(
         viewer: java.util.UUID,
         screen: String,
@@ -153,6 +164,7 @@ class UIService(
     }
 
     override fun close() {
+        handTicker.cancel()
         pages.clear()
         navigation.clear()
         renderer.forgetAll()
@@ -224,5 +236,8 @@ class UIService(
 
     private companion object {
         const val CONFIRM_SCREEN = "confirm"
+
+        /** How often the hand corner is checked; the item changes on a click, not on a timer. */
+        const val HAND_PERIOD = 20L
     }
 }

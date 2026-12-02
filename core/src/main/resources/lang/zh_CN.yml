@@ -504,6 +504,8 @@ menu-item-share-lore: "§7在聊天栏分享本页。其他玩家可以直接打
 menu-share-line: "§f{0} §7分享了 §d{1} "
 menu-share-open: "§b[打开来看]"
 menu-share-cooldown: "§7请间隔 5 秒再分享。"
+menu-hand-share: "§f{0} §7展示手上的物品"
+menu-hand-empty: "§7你的手上没有东西喵。"
 menu-item-spawn: "返回出生点"
 menu-item-spawn-lore: "§7传送至服务器出生点。"
 menu-item-commands: "指令帮助"
@@ -588,9 +590,9 @@ menu-item-heart-lore: "§8心形的轮廓，装饰用，点了不会发生什么
 # 幻翼：开关。名字跟着状态走，所以「开」和「关」各有一句。
 # 这里的「幻翼」是原版那个「不睡觉就刷幻翼」的机制，开关关掉的是**它**，不是召唤一只幻翼。
 menu-item-phantom: "幻翼"
-menu-item-phantom-on: "§d✦ 幻翼 · 不会来找你"
-menu-item-phantom-off: "§8幻翼 · 会来找你"
-menu-item-phantom-lore: "§7原版里，整夜不睡会有幻翼追着你。开启后就不会了喵。"
+menu-phantom-spawn-blocked: "§d阻止幻翼生成 · 已开启"
+menu-phantom-spawn-normal: "§8阻止幻翼生成 · 已关闭"
+menu-phantom-spawn-lore: "§7开启后，阻止因你长时间未睡觉而触发的幻翼生成。"
 menu-item-phantom-hint: "§8左键开启 / 关闭"
 # 体型：左键变大、右键变小、Shift+左键归位。
 # 这一行带着当前倍数，所以它**不能**是语言键（键是查不到参数的），只能由菜单模块填好再交给 UI。

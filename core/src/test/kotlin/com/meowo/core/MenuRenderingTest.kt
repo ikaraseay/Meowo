@@ -2,6 +2,8 @@ package com.meowo.core
 
 import com.meowo.api.UIAPI
 import com.meowo.platform.MenuChrome
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.event.inventory.ClickType
@@ -52,6 +54,15 @@ class MenuRenderingTest {
 
     private fun material(slot: Int) = player.openInventory.topInventory.getItem(slot)?.type
 
+    private fun awaitMaterial(slot: Int, expected: Material) {
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
+        while (material(slot) != expected) {
+            assertTrue(System.nanoTime() < deadline, "slot $slot did not show $expected")
+            server.scheduler.performTicks(1)
+            Thread.sleep(2)
+        }
+    }
+
     @Test fun `static and list items fill the white area symmetrically`() {
         open()
         // Six entries: two rows of three, each centred on the middle column.
@@ -97,6 +108,33 @@ class MenuRenderingTest {
         assertTrue(player.openInventory.topInventory?.type != InventoryType.CHEST)
     }
 
+    /**
+     * The corner of the backpack shows what the player is holding, and clicking it puts the item
+     * and its lore in the chat — the same way sharing a page does, so everyone can read it.
+     */
+    @Test fun `the item in the hand is shown to everyone when the corner is clicked`() {
+        val watcher = server.addPlayer("Watcher")
+        val torch = ItemStack(Material.TORCH, 42)
+        val meta = torch.itemMeta!!
+        meta.displayName(Component.text("Hand torch"))
+        meta.lore(listOf(Component.text("a line of lore")))
+        torch.itemMeta = meta
+        player.inventory.setItemInMainHand(torch)
+
+        server.dispatchCommand(player, "meowo menu hand")
+
+        val said = generateSequence { watcher.nextMessage() }.joinToString("\n")
+        assertTrue(said.contains("Hand torch"), "the item's name must reach the chat: $said")
+        assertTrue(said.contains("a line of lore"), "and its lore: $said")
+        assertTrue(said.contains("42"), "and the amount: $said")
+    }
+
+    /** An empty hand has nothing to show, so the clicker is told rather than the whole server. */
+    @Test fun `an empty hand is reported to the clicker`() {
+        server.dispatchCommand(player, "meowo menu hand")
+        val said = generateSequence { player.nextMessage() }.joinToString("\n")
+        assertTrue(said.contains("Your hand is empty"), "the clicker must be told: $said")
+    }
     @Test fun `page arrows stay symmetric as a list goes from full to sparse`() {
         val ui = server.servicesManager.load(UIAPI::class.java)!!
         val items = List(43) { UIAPI.UIElement("DIAMOND", "Entry ${it + 1}", action = "@none") }
@@ -131,14 +169,23 @@ class MenuRenderingTest {
         assertEquals(Material.PAPER, material(MenuChrome.TOP_CENTER_SLOT))
     }
 
-    @Test fun `timer actions live on the gray rails and the readout on the axis`() {
+    @Test fun `timer opens with custom presets centered and actions on the frame`() {
+        server.dispatchCommand(player, "pomodoro create")
+        server.dispatchCommand(player, "pomodoro editor save")
+        awaitMaterial(MenuChrome.TOP_CENTER_SLOT, Material.WRITABLE_BOOK)
         server.dispatchCommand(player, "pomodoro gui")
         assertEquals(Material.PAPER, material(MenuChrome.PAGE_STATUS_SLOT))
-        assertTrue(MenuChrome.CONTENT_SLOTS.all { material(it) == Material.WHITE_STAINED_GLASS_PANE })
+        assertEquals(setOf(22, 23, 24), MenuChrome.CONTENT_SLOTS.filter {
+            material(it) != Material.WHITE_STAINED_GLASS_PANE
+        }.toSet())
+        val firstPreset = player.openInventory.topInventory.getItem(23)!!.itemMeta.displayName()!!
+        assertTrue(PlainTextComponentSerializer.plainText().serialize(firstPreset).contains("Custom"))
         // Ten actions: five mirror pairs on the gray frame, none of them in the white area.
         listOf(11, 17, 20, 26, 29, 35, 38, 44, 49, 51).forEach { slot ->
             assertTrue(material(slot) != Material.WHITE_STAINED_GLASS_PANE, "the action at $slot is missing")
         }
+        click(23, ClickType.RIGHT)
+        awaitMaterial(MenuChrome.PAGE_STATUS_SLOT, Material.CLOCK)
 
         val ui = server.servicesManager.load(UIAPI::class.java)!!
         val presets = List(3) { UIAPI.UIElement("CLOCK", "Preset ${it + 1}", action = "@none") }

@@ -79,6 +79,14 @@ object MenuChrome {
     val CLOSE_SLOTS = listOf(2, 8, 47, SHARE_SLOT)
     val BACKPACK_CLOSE_SLOTS = listOf(29, 35)
 
+    /**
+     * The backpack's bottom-right corner, which shows what the player is holding.
+     *
+     * It is the last cell of the hotbar row, so it is the one place in the menu a player can
+     * always find without looking.
+     */
+    const val BACKPACK_HAND_SLOT = 35
+
     /** The left edge of the dark frame in the four middle rows. */
     val UTILITY_SLOTS = listOf(11, 20, 29, 38)
 

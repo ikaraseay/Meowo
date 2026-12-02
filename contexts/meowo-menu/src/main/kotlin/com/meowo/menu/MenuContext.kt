@@ -9,11 +9,15 @@ import com.meowo.api.UIAPI
 import com.meowo.api.UIBindings
 import com.meowo.api.chat.ChatModerationAPI
 import com.meowo.api.event.AvatarChanged
+import com.meowo.platform.ChatLine
 import com.meowo.platform.PlatformHost
 import com.meowo.platform.Route
 import com.meowo.shared.lifecycle.Context
+import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.event.ClickEvent
+import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Bukkit
+import org.bukkit.Material
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
@@ -74,6 +78,7 @@ class MenuContext(private val host: PlatformHost) : Context, Listener, MenuAPI {
                     "gender" -> setGender(sender, args.getOrNull(1))
                     "mail" -> runChatShortcut(sender, "mail")
                     "commands" -> runChatShortcut(sender, "help")
+                    "hand" -> showHand(sender)
                     null -> main(sender)
                     else -> if (section != null) main(sender, section) else host.messages.send(sender, "menu-unavailable")
                 }
@@ -130,6 +135,35 @@ class MenuContext(private val host: PlatformHost) : Context, Listener, MenuAPI {
             val open = host.messages.component(recipient, "menu-share-open")
                 .clickEvent(ClickEvent.runCommand("/meowo menu $destination"))
             recipient.sendMessage(host.messages.component(recipient, "menu-share-line", player.name, title).append(open))
+        }
+    }
+
+    /**
+     * The item in the player's hand, shown to everyone.
+     *
+     * The backpack's bottom-right corner holds what the player is carrying, and clicking it puts
+     * the item and its lore in the chat — the same way sharing a page does. The name and the lore
+     * are read from the stack itself, so the chat shows what the player is really holding rather
+     * than a description of it.
+     *
+     * The item's text is cleaned of click and hover events on the way out: an item name is text,
+     * and text that runs a command when somebody clicks it is not a name.
+     */
+    private fun showHand(player: Player) {
+        val item = player.inventory.itemInMainHand
+        if (item.type == Material.AIR) {
+            host.messages.send(player, "menu-hand-empty")
+            return
+        }
+        val meta = item.itemMeta
+        val name = ChatLine.withoutEvents(meta?.displayName() ?: Component.text(item.type.name))
+        val lore = meta?.lore().orEmpty().map { ChatLine.withoutEvents(it) }
+        for (recipient in Bukkit.getOnlinePlayers()) {
+            val line = host.messages.component(recipient, "menu-hand-share", player.name)
+                .append(name)
+                .append(Component.text(" ×${item.amount}", NamedTextColor.GRAY))
+            recipient.sendMessage(line)
+            lore.forEach { recipient.sendMessage(Component.text("  · ", NamedTextColor.DARK_GRAY).append(it)) }
         }
     }
 
@@ -204,8 +238,8 @@ class MenuContext(private val host: PlatformHost) : Context, Listener, MenuAPI {
         return mapOf(
             CELL_PHANTOM to UIAPI.UIElement(
                 icon = "PHANTOM_MEMBRANE",
-                name = if (blocked) "menu-item-phantom-on" else "menu-item-phantom-off",
-                lore = listOf("menu-item-phantom-lore", "menu-item-phantom-hint"),
+                name = if (blocked) "menu-phantom-spawn-blocked" else "menu-phantom-spawn-normal",
+                lore = listOf("menu-phantom-spawn-lore", "menu-item-phantom-hint"),
             ),
             CELL_SIZE to UIAPI.UIElement(
                 icon = "SLIME_BLOCK",
