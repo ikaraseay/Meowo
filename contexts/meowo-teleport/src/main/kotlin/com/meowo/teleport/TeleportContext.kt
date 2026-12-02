@@ -462,7 +462,7 @@ class TeleportContext(
         host.messages.say(target, SPEAKER, host.messages.component(target, "action-prefix").append(host.messages.actionLine(target,
             host.messages.action(target, primary, "/tpaccept $otherName", primaryHint, otherName),
             host.messages.action(target, secondary, "/tpdeny $otherName", secondaryHint, otherName),
-        )))
+        )), keepBodyEvents = true)
     }
 
     private fun notifyBoth(request: TeleportRequest, key: String) {

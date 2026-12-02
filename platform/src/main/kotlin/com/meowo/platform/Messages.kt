@@ -300,10 +300,19 @@ class Messages(private val plugin: JavaPlugin) {
         tail: Component? = null,
         /** Prefilled by the body; see [ChatLine.msgCommand]. */
         bodyCommand: String = "",
+        /**
+         * Whether the tail keeps its own click and hover events.
+         *
+         * The tail is the help page's page buttons, so it has to keep them; see [say].
+         */
+        keepBodyEvents: Boolean = false,
     ) {
         val speakerId = speakerOf(key)
         val body = LEGACY.deserialize(text).let { if (tail == null) it else it.append(tail) }
-        sayAs(sender, systemName(sender, speakerId), body, LineOrigin(LineOrigin.Kind.CAT, speakerId), text, bodyCommand)
+        sayAs(
+            sender, systemName(sender, speakerId), body, LineOrigin(LineOrigin.Kind.CAT, speakerId), text,
+            bodyCommand, keepBodyEvents,
+        )
     }
 
     /**
@@ -343,6 +352,21 @@ class Messages(private val plugin: JavaPlugin) {
         sayAs(
             sender, systemName(sender, speaker), message,
             LineOrigin(LineOrigin.Kind.CAT, speaker), bodyCommand = ChatLine.msgCommand(speaker(sender, speaker)),
+        )
+
+    /**
+     * The same line, with the body's own buttons kept.
+     *
+     * For a line the plugin built with clickable parts in it — a teleport request's accept and
+     * deny. Those buttons are ours, and the chat sanitizer strips a body's events on the way out
+     * (see [ChatLine.clickable]), which left the reader with a button that looked clickable and
+     * did nothing.
+     */
+    fun say(sender: CommandSender, speaker: String, message: Component, keepBodyEvents: Boolean) =
+        sayAs(
+            sender, systemName(sender, speaker), message,
+            LineOrigin(LineOrigin.Kind.CAT, speaker), bodyCommand = ChatLine.msgCommand(speaker(sender, speaker)),
+            keepBodyEvents = keepBodyEvents,
         )
 
     /**
@@ -407,7 +431,9 @@ class Messages(private val plugin: JavaPlugin) {
         text: String? = null,
         /** Prefilled by the body; see `ChatLine.say`. */
         bodyCommand: String = "",
-    ) = deliver(sender, ChatLine.say(name, message, bodyCommand = bodyCommand), origin, text)
+        /** Whether the body keeps its own click and hover events; see [say]. */
+        keepBodyEvents: Boolean = false,
+    ) = deliver(sender, ChatLine.say(name, message, bodyCommand = bodyCommand, keepBodyEvents = keepBodyEvents), origin, text)
 
     /**
      * A plain line: no speaker, no `#code`.

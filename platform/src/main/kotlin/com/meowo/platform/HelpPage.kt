@@ -85,7 +85,8 @@ class HelpPage(private val messages: Messages, private val router: CommandRouter
             append(messages.text(sender, NAV, page, pages))
         }
         // Keyed "help" only so the speaker resolver picks the system cat; the text is ours.
-        messages.sendBlock(sender, "help", block, navigation(sender, page, pages))
+        // The navigation carries the page buttons, so it keeps its own clicks.
+        messages.sendBlock(sender, "help", block, navigation(sender, page, pages), keepBodyEvents = true)
     }
 
     /**

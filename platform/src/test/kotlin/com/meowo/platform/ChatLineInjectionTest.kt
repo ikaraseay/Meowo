@@ -100,4 +100,25 @@ class ChatLineInjectionTest {
         assertTrue(wire.contains("suggest_command"), "reply-to-this-line is not optional: $wire")
         assertFalse(wire.contains("run_command"), "and it is a suggestion, never an execution: $wire")
     }
+
+    /**
+     * The strip is for **the client's** words, not for ours.
+     *
+     * The help page's page buttons and a teleport request's accept/deny are built by the plugin and
+     * put there on purpose. The strip ate them, and the reader got a button that looked clickable
+     * and did nothing.
+     */
+    @Test fun `a body the plugin built keeps its own click event`() {
+        val button = Component.text("next").clickEvent(ClickEvent.runCommand("/meo help 2"))
+        val wire = wire(ChatLine.say(Component.text("Help"), button, keepBodyEvents = true))
+        assertTrue(wire.contains("run_command"), "the plugin's own button must survive: $wire")
+        assertTrue(wire.contains("/meo help 2"), "and it must be the button it was: $wire")
+    }
+
+    /** The same body without the flag is still cleaned: the flag is a decision, not a default. */
+    @Test fun `a body that did not ask to keep its events is still cleaned`() {
+        val button = Component.text("next").clickEvent(ClickEvent.runCommand("/meo help 2"))
+        val wire = wire(ChatLine.say(Component.text("Help"), button))
+        assertFalse(wire.contains("/meo help 2"), "the strip is still the default: $wire")
+    }
 }

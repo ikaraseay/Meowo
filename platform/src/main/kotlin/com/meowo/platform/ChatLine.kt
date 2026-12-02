@@ -121,13 +121,18 @@ object ChatLine {
      * The click sits on the **body only**, never on its children, so the text stays copyable and a
      * reader can still select a word out of a long sentence before deciding what to do with it.
      */
-    private fun clickable(body: Component, command: String): Component {
+    private fun clickable(body: Component, command: String, keepEvents: Boolean = false): Component {
         // Stripped here as well as at the chat boundary, on purpose. The boundary stops the world;
         // this stops the next caller who passes something they did not think about. A line renderer
         // that says "a body goes in here" and renders whatever event it carries is not a renderer,
         // it is a pass-through — and the only caller who remembered to clean up is the caller who
         // has not been written yet.
-        val clean = withoutEvents(body)
+        //
+        // The strip is for **the client's** words, not for ours, though: a body the plugin built
+        // itself — the help page's page buttons, a teleport request's accept/deny — carries clicks
+        // the plugin put there on purpose, and stripping them left the reader with a button that
+        // looked clickable and did nothing.
+        val clean = if (keepEvents) body else withoutEvents(body)
         return if (command.isBlank()) clean else clean.clickEvent(ClickEvent.suggestCommand(command))
     }
 
@@ -390,8 +395,16 @@ object ChatLine {
         anchorHover: String = "",
         /** Prefilled by the body; usually the same command the name already carries. */
         bodyCommand: String = "",
+        /**
+         * Whether the body keeps its own click and hover events.
+         *
+         * Only for bodies the **plugin** built: the help page's page buttons and the teleport
+         * request's answer buttons. A player's words never come through here — they are cleaned
+         * at the chat boundary, which is where the world is stopped.
+         */
+        keepBodyEvents: Boolean = false,
     ): Component = join(code(anchorCode, anchorHover), if (anchorCode.isBlank()) Component.empty() else space(),
-        name, space(), clickable(body, bodyCommand))
+        name, space(), clickable(body, bodyCommand, keepBodyEvents))
 
     /** A system notice: no receiver, because nobody is on the other end. */
     fun system(

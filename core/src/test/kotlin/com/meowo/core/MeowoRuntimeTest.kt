@@ -10,6 +10,7 @@ import com.meowo.spawn.SpawnSettings
 import com.meowo.hat.HatContext
 import com.meowo.hat.HatSettings
 import com.meowo.shared.event.EventBus
+import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 import org.mockbukkit.mockbukkit.entity.PlayerMock
@@ -1524,6 +1525,28 @@ class MeowoRuntimeTest {
         admin.addAttachment(plugin, "meowo.nametag.afk", true)
         val text = fullHelp(admin)
         assertTrue(text.contains("手动标记离开"), "an operator must see the afk line: $text")
+    }
+
+    /**
+     * The help page's page buttons have to be **clickable**.
+     *
+     * They were text: the chat sanitizer strips a body's click events on the way out, and the
+     * navigation *is* the body of that line. The reader saw "下一页 »" and nothing happened.
+     */
+    @Test fun `the help page's page buttons are clickable in the chat`() {
+        val admin = addPlayer("Boss")
+        admin.addAttachment(plugin, "meowo.use", true)
+        admin.addAttachment(plugin, "meowo.admin", true)
+        drain(admin)
+        server.dispatchCommand(admin, "meowo help")
+        flush(admin.uniqueId)
+        val wire = generateSequence { admin.nextComponentMessage() }
+            .map { GsonComponentSerializer.gson().serialize(it) }
+            .toList()
+        assertTrue(
+            wire.any { it.contains("run_command") && it.contains("meo help") },
+            "the page buttons must be clickable: ${wire.joinToString("\n")}",
+        )
     }
 
     /**
