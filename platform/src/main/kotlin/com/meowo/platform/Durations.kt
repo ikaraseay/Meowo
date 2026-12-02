@@ -50,4 +50,14 @@ object Durations {
     /** Milliseconds since [epochMillis], i.e. how long ago that was. Never negative. */
     fun since(epochMillis: Long, now: Long = System.currentTimeMillis()): String =
         short(now - epochMillis)
+
+    /**
+     * A Bukkit playtime statistic, which counts **ticks**, not minutes.
+     *
+     * `Statistic.PLAY_ONE_MINUTE` kept its old tick counter when it was renamed: the key says
+     * minutes, the value is twenty ticks per second. Treating the number as minutes is what printed
+     * `41045d 4h` for a player with a few weeks of playtime. One tick is 50 ms, so this is the only
+     * conversion the callers should need.
+     */
+    fun fromTicks(ticks: Long): String = short(ticks * 50L)
 }

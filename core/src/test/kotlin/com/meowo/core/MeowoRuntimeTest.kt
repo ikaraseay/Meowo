@@ -129,7 +129,11 @@ class MeowoRuntimeTest {
         server.dispatchCommand(player,"meowo menu"); balance(player.uniqueId)
         val page=requireNotNull(ui.page) { "the menu must be opened through the UI service" }
         assertEquals(6,page.rows)
-        assertEquals(Material.GOLD_NUGGET,page.buttons[25]!!.item.type)
+        // The wallet is a feature of the centred white area; its slot is the renderer's arithmetic.
+        assertEquals(
+            Material.GOLD_NUGGET,
+            page.buttons.entries.first { it.value.action == "meowo eco balance" }.value.item.type,
+        )
         // zh_CN must not fall back to the English title.
         assertTrue(page.title.contains("总览"), "the menu title must follow the language file, was: ${page.title}")
         configure { it.set("contexts.economy",false); it.set("contexts.menu",false) }

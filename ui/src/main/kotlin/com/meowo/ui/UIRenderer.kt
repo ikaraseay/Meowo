@@ -21,6 +21,7 @@ import org.bukkit.event.inventory.InventoryCloseEvent
 import org.bukkit.event.inventory.InventoryDragEvent
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.ItemStack
+import org.bukkit.inventory.meta.SkullMeta
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.Plugin
 import java.util.UUID
@@ -30,6 +31,7 @@ class UIRenderer(
     private val plugin: Plugin,
     private val routeVisible: (Player, String) -> Boolean,
     layout: UILayout,
+    private val rateLimiter: MenuRateLimiter = MenuRateLimiter(),
 ) : Listener {
     private data class Cell(
         val element: UIElement,
@@ -133,6 +135,12 @@ class UIRenderer(
     fun forgetAll() {
         sessions.keys.toList().forEach { viewer -> Bukkit.getPlayer(viewer)?.closeInventory() }
         sessions.clear()
+        rateLimiter.clearAll()
+    }
+
+    /** A player who leaves starts a fresh session, including their click budgets. */
+    fun clearRateLimits(viewer: UUID) {
+        rateLimiter.clear(viewer)
     }
 
     private fun paint(player: Player, session: Session) {
@@ -270,9 +278,13 @@ class UIRenderer(
         val favoritesLore = listOf("menu-favorites-hint", if (page == null) "menu-nav-current" else "menu-nav-open")
         place(MenuChrome.BACKPACK_FAVORITES_SLOT, Cell(UIElement("NETHER_STAR", "menu-favorites", favoritesLore, glint = page == null), showFavorites = page != null))
         if (routeVisible(player, "menu")) {
-            if (routeVisible(player, "mail")) {
-                place(MenuChrome.BACKPACK_MAIL_SLOT, Cell(UIElement("PAPER", "menu-item-mail", listOf("menu-item-mail-lore", "menu-nav-open"), "meowo menu mail")))
-            }
+            // The player's own record. The mailbox is inside it, one click further in.
+            val profileCurrent = page?.screen?.id == "menu-profile"
+            place(MenuChrome.BACKPACK_PROFILE_SLOT, Cell(UIElement(
+                "BOOK", "menu-section-profile",
+                listOf("menu-section-profile-lore", if (profileCurrent) "menu-nav-current" else "menu-nav-open"),
+                if (profileCurrent) "@none" else "meowo menu profile", glint = profileCurrent, color = 0x9EE3DA,
+            )))
             val current = page?.screen?.id == "menu-settings"
             place(MenuChrome.BACKPACK_SETTINGS_SLOT, Cell(UIElement(
                 "COMPARATOR", "menu-section-settings",
@@ -457,7 +469,18 @@ class UIRenderer(
         val action = UIButtons.gesture(element, click.isShiftClick, click.isRightClick)
         val bindings = session.bindings
         when (val effect = effectOf(action, session.screen)) {
-            is UIEffect.Command -> player.performCommand(UICommand.fill(effect.command, element, cell.index, session.values))
+            is UIEffect.Command -> {
+                val command = UICommand.fill(effect.command, element, cell.index, session.values)
+                val verdict = if (player.hasPermission(RATE_LIMIT_BYPASS)) {
+                    MenuRateLimiter.Verdict.Allowed
+                } else rateLimiter.attempt(player.uniqueId, command)
+                when (verdict) {
+                    MenuRateLimiter.Verdict.Allowed -> player.performCommand(command)
+                    is MenuRateLimiter.Verdict.Blocked -> if (verdict.notify) {
+                        messages.send(player, "menu-action-cooldown")
+                    }
+                }
+            }
             UIEffect.Close -> (bindings.onClose ?: player::closeInventory).invoke()
             UIEffect.Back -> (bindings.onBack ?: player::closeInventory).invoke()
             UIEffect.MainMenu -> (bindings.onMainMenu ?: { player.performCommand("menu") }).invoke()
@@ -494,6 +517,11 @@ class UIRenderer(
         (slot == 23 && name == "menu-gender-female" && action == "meowo menu gender female" ||
             slot == 25 && name == "menu-gender-none" && action == "meowo menu gender none")
 
+    private companion object {
+        /** Operators keep the old, unthrottled behaviour for testing and configuration work. */
+        const val RATE_LIMIT_BYPASS = "meowo.admin"
+    }
+
     private fun item(player: Player, cell: Cell, screen: UIScreen, inBackpack: Boolean = false): ItemStack {
         val element = cell.element
         val material = Material.matchMaterial(element.icon.uppercase()) ?: Material.STONE
@@ -511,6 +539,13 @@ class UIRenderer(
                     element.lore + if (inBackpack || pinned) "menu-favorite-remove" else "menu-favorite-add"
                 }
                 meta.lore(lines.mapNotNull { UIText.resolveLore(it, NamedTextColor.GRAY) { key -> messages.component(player, key) } })
+            }
+        }
+        if (material == Material.PLAYER_HEAD) {
+            element.skullOwner?.let { owner ->
+                stack.itemMeta = (stack.itemMeta as? SkullMeta)?.apply {
+                    setOwningPlayer(Bukkit.getOfflinePlayer(owner))
+                }
             }
         }
         return stack

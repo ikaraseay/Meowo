@@ -93,7 +93,8 @@ class ShopIntegrationTest {
      */
     /** The two cells of the plugin's one confirmation page. */
     private companion object {
-        const val CONFIRM_YES = 43
+        /** Cancel is the left half of the mirror pair; yes is the right half. */
+        const val CONFIRM_YES = 17
         const val CONFIRM_NO = 11
     }
 
@@ -108,9 +109,10 @@ class ShopIntegrationTest {
         selling(player)
         server.dispatchCommand(player, "menu")
         server.scheduler.performTicks(1)
-        val button = requireNotNull(ui.page!!.buttons[32]) { "the main menu has no shop shortcut" }
+        val shopSlot = ui.page!!.buttons.entries.firstOrNull { it.value.action == "meowo sell gui" }?.key
+        val button = requireNotNull(shopSlot?.let { ui.page!!.buttons[it] }) { "the main menu has no shop shortcut" }
         assertEquals("meowo sell gui", button.action)
-        ui.click(32)
+        ui.click(shopSlot)
         assertEquals("shop", ui.lastScreen)
         assertEquals(17, ui.elements.size, "one cell per ore the table prices")
         assertTrue(ui.page!!.title.contains("喵达"), "and it says whose shop it is: ${ui.page!!.title}")

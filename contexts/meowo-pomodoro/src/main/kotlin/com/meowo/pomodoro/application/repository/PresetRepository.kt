@@ -1,6 +1,7 @@
 package com.meowo.pomodoro.application.repository
 
 import com.meowo.pomodoro.domain.Preset
+import com.meowo.pomodoro.domain.OwnedPreset
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 
@@ -19,12 +20,23 @@ interface PresetRepository : AutoCloseable {
     fun all(owner: UUID): CompletableFuture<List<Preset>>
 
     /**
+     * Every custom preset on the server, each with the player who owns it.
+     *
+     * The preset list is a **shared library**: a player may start anybody's recipe, and only the
+     * owner may change or delete it. The owner therefore travels with the row.
+     */
+    fun everyone(): CompletableFuture<List<OwnedPreset>>
+
+    /**
      * Inserts or replaces a preset owned by [owner]. Throws when [limit] is exceeded.
      *
      * The cap is on how many a player **has**: replacing a preset they already own does not
      * consume a slot, so it must not be refused when they are already at the cap.
+     *
+     * [ownerName] is stored beside the row: the shared list shows whose recipe it is, and a name
+     * is cheaper to keep than to look up.
      */
-    fun save(owner: UUID, preset: Preset, limit: Int): CompletableFuture<Preset>
+    fun save(owner: UUID, ownerName: String, preset: Preset, limit: Int): CompletableFuture<Preset>
 
     /** Deletes [presetId] if and only if it belongs to [owner]. No-op otherwise. */
     fun delete(owner: UUID, presetId: String): CompletableFuture<Boolean>

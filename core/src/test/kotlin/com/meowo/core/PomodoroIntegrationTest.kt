@@ -1,5 +1,6 @@
 package com.meowo.core
 
+import com.meowo.api.FocusAPI
 import com.meowo.platform.CommandRouter
 import com.meowo.platform.MenuChrome
 import com.meowo.platform.Messages
@@ -8,6 +9,7 @@ import com.meowo.pomodoro.PomodoroContext
 import com.meowo.pomodoro.PomodoroSettings
 import com.meowo.pomodoro.domain.SessionState
 import com.meowo.shared.event.EventBus
+import org.bukkit.Bukkit
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.entity.Player
@@ -37,15 +39,8 @@ class PomodoroIntegrationTest {
      */
     private companion object {
         const val STATUS_CORE = 50
-        const val START_HEAD = 21
-        const val PAUSE_HEAD = 22
-        const val NEXT_HEAD = 24
-        const val STOP_HEAD = 23
-        const val GALLERY_HEAD = 13
-        const val CREATE_HEAD = 12
-        const val STATS_HEAD = 15
 
-        /** The editor's field pillars, in the order they appear. */
+        /** The editor's field cells, as the config names them. */
         const val NAME_HEAD = 12
         const val WORK_HEAD = 13
         const val BREAK_HEAD = 14
@@ -54,29 +49,17 @@ class PomodoroIntegrationTest {
         const val ICON_HEAD = 21
         const val RESET_HEAD = 22
 
-        /** The editor's action crystals. */
+        /** The editor's action crystals, as the config names them. */
         const val SAVE_CRYSTAL = 38
         const val DUPLICATE_CRYSTAL = 40
         const val DELETE_CRYSTAL = 42
         const val BACK_CRYSTAL = 44
 
-        /** The gallery's own controls. */
-        const val GALLERY_CREATE = 38
-        const val GALLERY_BACK = 44
-        const val GALLERY_NEXT = 52
-
         const val CLOSE_CRYSTAL = 47
 
-        /** The confirmation page's two pillars. */
+        /** The confirmation page's two pillars: the mirror pair of the gray frame. */
         const val CONFIRM_NO = 11
-        const val CONFIRM_YES = 43
-
-        /** First two cells of the content grid: the built-in preset, then the first custom one. */
-        const val GALLERY_FIRST = 23
-        const val GALLERY_SECOND = 24
-        const val GALLERY_THIRD = 33
-
-        val mainActions = listOf(START_HEAD, PAUSE_HEAD, STOP_HEAD, NEXT_HEAD, GALLERY_HEAD, STATS_HEAD)
+        const val CONFIRM_YES = 17
     }
 
     open class TestPlugin : org.bukkit.plugin.java.JavaPlugin()
@@ -175,11 +158,26 @@ class PomodoroIntegrationTest {
         drainMessages()
     }
 
-    /** Opens the colonnade and walks into the gallery, which is where presets are chosen. */
-    private fun openGallery() {
-        mainMenu()
-        click(GALLERY_HEAD)
-        pump { screens.page?.title?.startsWith("我的预设") == true }
+    /**
+     * The cell of the recipe list at [index].
+     *
+     * The list holds the **create entry first** and the recipes after it, so index 0 is the way to
+     * make a new one and index 1 is the built-in recipe.
+     */
+    private fun listSlot(index: Int): Int = screens.drawnListSlots.getOrElse(index) { -1 }
+
+    /** Clicks the cell whose name says [fragment]; the cells are found by what they say. */
+    private fun clickNamed(fragment: String, right: Boolean = false, shift: Boolean = false) {
+        val slot = screens.slotNamed(fragment)
+        assertTrue(slot >= 0, "no cell says '$fragment'")
+        click(slot, right, shift)
+    }
+
+    /** Clicks the cell showing [material]; used where two labels share a word ("工作" also names the sessions). */
+    private fun clickItem(material: Material, right: Boolean = false, shift: Boolean = false) {
+        val slot = screens.slotWith(material)
+        assertTrue(slot >= 0, "no cell shows $material")
+        click(slot, right, shift)
     }
 
     /**
@@ -206,21 +204,27 @@ class PomodoroIntegrationTest {
         assertEquals("pomodoro", host.commands.ownerOf("pomodoro"))
     }
 
-    @Test fun `the timer menu opens with grouped actions and a status readout`() {
+    @Test fun `the timer screen is the recipe list with three verbs on the rail`() {
         mainMenu()
         val page = screens.page!!
         assertEquals("番茄钟", page.title)
         assertEquals(6, page.rows)
-        mainActions.forEach { assertTrue(page.buttons.containsKey(it), "action at $it must exist") }
         assertEquals(Material.PAPER, page.buttons[STATUS_CORE]?.item?.type)
         assertTrue(page.buttons.containsKey(CLOSE_CRYSTAL), "the always-visible close must be there")
+        // Three verbs, and only three: the recipes are the screen, the session is the rail.
+        listOf("暂停计时", "进入休息", "结束本次").forEach { verb ->
+            assertTrue(screens.slotNamed(verb) >= 0, "the $verb key must exist")
+        }
+        // The verbs live on the gray frame, never in the white area.
+        val verbs = listOf("暂停计时", "进入休息", "结束本次").map { screens.slotNamed(it) }
+        assertTrue(MenuChrome.CONTENT_SLOTS.none { it in verbs }, "a verb sat in the recipe area")
     }
 
-    @Test fun `the space between timer actions is empty, not decorated`() {
+    @Test fun `the space between the recipes is empty, not decorated`() {
         // A cell that does nothing is white glass, never a dead item with an empty tooltip.
         mainMenu()
         val page = screens.page!!
-        listOf(16, 25, 32, 33, 34).forEach { slot ->
+        MenuChrome.CONTENT_SLOTS.filterNot { it in screens.drawnListSlots }.forEach { slot ->
             val cell = page.buttons.getValue(slot)
             assertEquals(Material.WHITE_STAINED_GLASS_PANE, cell.item.type, "the cell at $slot is filler")
             assertEquals("", cell.action)
@@ -228,9 +232,18 @@ class PomodoroIntegrationTest {
         assertEquals(Material.WHITE_STAINED_GLASS_PANE, page.buttons[1]?.item?.type)
     }
 
-    @Test fun `the timer opens with a built-in preset when no custom presets exist`() {
+    @Test fun `the timer opens with the built-in recipe when no custom presets exist`() {
         mainMenu()
-        assertTrue(screens.elements.single().name.contains("Standard"))
+        assertEquals(2, screens.elements.size, "the create entry and the built-in recipe")
+        assertTrue(screens.elements[1].name.contains("Standard"))
+    }
+
+    @Test fun `the create entry sits in the middle of the recipe list`() {
+        mainMenu()
+        // Creating a recipe is the first thing a player does when the library does not hold the one
+        // they want, so it is the first cell of the list — and the first cell is the middle one.
+        assertEquals("pomodoro-action-create", screens.elements.first().name)
+        assertEquals(listSlot(0), screens.drawnListSlots.first())
     }
 
     /**
@@ -246,16 +259,12 @@ class PomodoroIntegrationTest {
         mainMenu()
         pages += screens.page!!
 
-        command("presets")
-        pump { screens.page?.title?.startsWith("我的预设") == true }
-        pages += screens.page!!
-
         openCreator()
         pages += screens.page!!
 
         // The three-row confirmation, reached the way a player reaches it.
         createPreset()
-        click(GALLERY_SECOND, shift = true)
+        click(listSlot(2), shift = true)
         pump { screens.page?.title == "确认删除" }
         pages += screens.page!!
 
@@ -264,14 +273,14 @@ class PomodoroIntegrationTest {
             val outside = page.buttons.keys.filter { it !in 0 until size }
             assertTrue(outside.isEmpty(), "\"${page.title}\" addresses slots outside its $size slots: $outside")
         }
-        assertTrue(pages.size >= 4, "the dump must cover every page shape")
+        assertTrue(pages.size >= 3, "the dump must cover every page shape")
     }
 
     // ── starting ─────────────────────────────────────────────────────────────────────────────
 
-    @Test fun `the gallery lists the built-in preset and clicking it starts a session`() {
-        openGallery()
-        click(GALLERY_FIRST)
+    @Test fun `the recipe list holds the built-in preset and clicking it starts a session`() {
+        mainMenu()
+        click(listSlot(1))
         pump { state() == SessionState.WORK }
         assertEquals("standard", session()!!.preset.id)
         assertEquals(1, session()!!.workSession)
@@ -279,23 +288,17 @@ class PomodoroIntegrationTest {
         assertTrue(sawText("Standard"), "the start line should name the preset; said=$said")
     }
 
-    @Test fun `the start pillar opens the gallery when nothing is running`() {
-        mainMenu()
-        click(START_HEAD)
-        pump { screens.page?.title?.startsWith("我的预设") == true }
-        assertNull(session())
-    }
-
-    @Test fun `the start pillar resumes a paused session instead of opening the gallery`() {
+    @Test fun `the pause key becomes a resume key while the timer is held`() {
         command("start", "standard")
         pump { state() == SessionState.WORK }
         command("pause")
         assertEquals(SessionState.PAUSED, state())
         mainMenu()
-        click(START_HEAD)
+        assertTrue(screens.slotNamed("继续专注") >= 0, "the held timer must offer to be resumed")
+        clickNamed("继续专注")
         server.scheduler.performTicks(1)
         drainMessages()
-        assertEquals(SessionState.WORK, state(), "a paused timer resumes from the colonnade")
+        assertEquals(SessionState.WORK, state(), "a paused timer resumes from the rail")
     }
 
     @Test fun `start by name resolves a built-in preset`() {
@@ -318,9 +321,10 @@ class PomodoroIntegrationTest {
         assertEquals("番茄钟", screens.page!!.title)
     }
 
-    @Test fun `the presets verb goes straight to the gallery`() {
+    @Test fun `the presets verb opens the same recipe list`() {
         command("presets")
-        pump { screens.page?.title?.startsWith("我的预设") == true }
+        pump { screens.page?.title == "番茄钟" }
+        assertEquals("pomodoro-action-create", screens.elements.first().name)
     }
 
     // ── control ──────────────────────────────────────────────────────────────────────────────
@@ -450,34 +454,33 @@ class PomodoroIntegrationTest {
         pump { sawText("/pomodoro visuals") }
     }
 
-    // ── the readout toggles must not go stale ────────────────────────────────────────────────
-
-    /**
-     * The bug this pins: the crystal said "progress bar: on" after being clicked off, because the
-     * preference changed and the menu did not. A toggle that only takes effect on reopen looks broken.
-     */
-    @Test fun `toggling a readout repaints the open menu instead of reopening it`() {
-        mainMenu()
-        val before = screens.opens
-        val refreshesBefore = screens.refreshes
-        click(30)
-        pump { sawText("关闭进度条") }
-
-        assertEquals(refreshesBefore + 1, screens.refreshes, "the menu must be repainted in place")
-        assertEquals(before, screens.opens, "and must not be closed and reopened to do it")
-        // The repainted page is the colonnade, and it now shows the other state.
-        assertEquals("番茄钟", screens.page!!.title)
+    @Test fun `the settings switches name the pomodoro they control`() {
+        // The two switches live in the personal-settings panel, beside unrelated settings. Their
+        // labels have to say which feature they belong to; "屏幕标题" alone reads like a menu title.
         assertTrue(
-            textOf(30).contains("进度条：关"),
-            "the switch must show its current state, was: ${textOf(30)}",
+            host.messages.text(player, "pomodoro-toggle-bossbar-on").contains("番茄钟"),
+            "the bossbar switch must name the pomodoro",
+        )
+        assertTrue(
+            host.messages.text(player, "pomodoro-toggle-title-off").contains("番茄钟"),
+            "the title switch must name the pomodoro",
         )
     }
 
-    @Test fun `toggling the title crystal repaints it too`() {
+    // ── the readout toggles must not go stale ────────────────────────────────────────────────
+
+    /**
+     * The readouts are **switches**, and switches live with the other switches.
+     *
+     * They used to sit on the timer screen, where they pushed the recipes aside and left the screen
+     * with nine verbs on it. The timer screen now carries three, and the two display switches are in
+     * the personal settings panel.
+     */
+    @Test fun `the timer screen carries no readout switches`() {
         mainMenu()
-        click(31)
-        pump { sawText("关闭屏幕标题") }
-        assertTrue(textOf(31).contains("屏幕标题：关"), "was: ${textOf(31)}")
+        listOf("番茄钟进度条", "番茄钟屏幕标题").forEach { label ->
+            assertTrue(screens.slotNamed(label) < 0, "the $label switch must not be on the timer screen")
+        }
     }
 
     @Test fun `a phase change repaints the colonnade that is showing it`() {
@@ -503,9 +506,8 @@ class PomodoroIntegrationTest {
     @Test fun `each timer page uses the same slots for navigation`() {
         val pages = mutableListOf<FakeUI.Page>()
         mainMenu(); pages += screens.page!!
-        command("presets"); pump { screens.page?.title?.startsWith("我的预设") == true }; pages += screens.page!!
         openCreator(); pages += screens.page!!
-        createPreset(); click(GALLERY_SECOND, shift = true); pump { screens.page?.title == "确认删除" }
+        createPreset(); click(listSlot(2), shift = true); pump { screens.page?.title == "确认删除" }
         pages += screens.page!!
 
         pages.forEach { page ->
@@ -522,7 +524,6 @@ class PomodoroIntegrationTest {
     @Test fun `the frame is glass and carries no tooltip`() {
         val pages = mutableListOf<FakeUI.Page>()
         mainMenu(); pages += screens.page!!
-        command("presets"); pump { screens.page?.title?.startsWith("我的预设") == true }; pages += screens.page!!
         openCreator(); pages += screens.page!!
 
         pages.forEach { page ->
@@ -539,25 +540,19 @@ class PomodoroIntegrationTest {
                 assertTrue(loreOf(cell.item).isEmpty())
                 assertTrue(cell.item.itemMeta?.isHideTooltip == true, "glass must not show a tooltip")
             }
-            listOf(3, 17, 44).forEach { slot ->
+            listOf(3, 4, 44).forEach { slot ->
                 assertEquals("@back", page.buttons.getValue(slot).action, "dark glass at $slot goes back")
             }
         }
     }
 
     @Test fun `clicking the rail glass navigates back`() {
-        // Gallery -> colonnade, by clicking the glass rather than aiming at one ornament.
-        command("presets")
-        pump { screens.page?.title?.startsWith("我的预设") == true }
+        // Editor -> the recipe list, by clicking the glass rather than aiming at one ornament.
+        openCreator()
         val before = screens.page!!.title
-        click(GALLERY_BACK)
+        click(BACK_CRYSTAL)
         pump { screens.page?.title == "番茄钟" }
         assertNotEquals(before, screens.page!!.title)
-
-        // Editor -> gallery, the same way.
-        openCreator()
-        click(BACK_CRYSTAL)
-        pump { screens.page?.title?.startsWith("我的预设") == true }
     }
 
     @Test fun `the root screen's glass goes back to the main menu`() {
@@ -568,13 +563,13 @@ class PomodoroIntegrationTest {
         assertTrue(screens.page!!.buttons.getValue(BACK_CRYSTAL)!!.item.itemMeta?.isHideTooltip == true)
     }
 
-    @Test fun `the gallery shows the page position at the bottom right`() {
-        command("presets")
-        pump { screens.page?.title?.startsWith("我的预设") == true }
+    @Test fun `the recipe list shows the page position at the bottom right`() {
+        mainMenu()
         // With a single page there is nothing to turn to, so the rightmost glass cell carries the page
         // count: the paging spot is never empty and never unexplained.
-        // There is no second page, so the turn button is not a function: the cell is the frame's glass.
-        assertEquals("", screens.page!!.buttons[GALLERY_NEXT]?.action)
+        // There is no second page, so the turn button is not a function: the cell is the frame's
+        // glass, and glass goes back.
+        assertEquals("@back", screens.page!!.buttons[MenuChrome.NEXT_PAGE_SLOT]?.action)
         assertTrue(loreOf(screens.page!!.buttons.getValue(STATUS_CORE).item).any { it.contains("1 / 1") })
     }
 
@@ -584,8 +579,8 @@ class PomodoroIntegrationTest {
         // printed them literally, so a lore line read "§7回到上一层" on screen.
         val lore = loreOf(screens.page!!.buttons.getValue(BACK_CRYSTAL)!!.item)
         assertTrue(lore.isEmpty(), "the glass back affordance has no tooltip")
-        mainActions.forEach { slot ->
-            loreOf(screens.page!!.buttons.getValue(slot).item).forEach { line ->
+        screens.page!!.buttons.values.forEach { cell ->
+            loreOf(cell.item).forEach { line ->
                 assertFalse(line.contains('§'), "a raw colour code reached the tooltip: $line")
             }
         }
@@ -596,36 +591,35 @@ class PomodoroIntegrationTest {
             Material.PINK_STAINED_GLASS_PANE, Material.WHITE_STAINED_GLASS_PANE, Material.AMETHYST_SHARD)
 
         mainMenu()
-        // The colonnade's functions live in the 5×4 feature area.
-        mainActions.forEach { slot ->
+        // The recipes are the screen; none of them may be painted over.
+        screens.drawnListSlots.forEach { slot ->
             assertFalse(
                 screens.page!!.buttons.getValue(slot).item.type in scenery,
-                "the function pillar at $slot was painted over",
+                "the recipe at $slot was painted over",
             )
         }
 
-        command("presets")
-        pump { screens.page?.title?.startsWith("我的预设") == true }
-        assertFalse(
-            screens.page!!.buttons.getValue(GALLERY_FIRST).item.type in scenery,
-            "the first preset was painted over",
-        )
-
         openCreator()
-        (12..16).forEach { slot ->
+        // The fields are content now: the renderer centres them in the white area, so a field is
+        // found by what it says rather than by the slot number the config names it with.
+        listOf("名称", "工作", "短休息", "长休息", "轮工作", "图标").forEach { label ->
+            val slot = screens.slotNamed(label)
+            assertTrue(slot >= 0, "the editor field '$label' must exist")
             assertFalse(
                 screens.page!!.buttons.getValue(slot).item.type in scenery,
-                "the editor field pillar at $slot was painted over",
+                "the editor field '$label' at $slot was painted over",
             )
         }
 
         createPreset()
-        click(GALLERY_SECOND, shift = true)
+        click(listSlot(2), shift = true)
         pump { screens.page?.title == "确认删除" }
-        listOf(CONFIRM_NO, CONFIRM_YES).forEach { slot ->
+        listOf("算了", "确认删除").forEach { label ->
+            val slot = screens.slotNamed(label)
+            assertTrue(slot >= 0, "the confirmation's '$label' pillar must exist")
             assertFalse(
                 screens.page!!.buttons.getValue(slot).item.type in scenery,
-                "the confirmation's pillar at $slot was painted over, leaving the question unanswerable",
+                "the confirmation's pillar '$label' at $slot was painted over, leaving the question unanswerable",
             )
         }
     }
@@ -639,9 +633,9 @@ class PomodoroIntegrationTest {
     @Test fun `an unused cell of a list is a quiet socket`() {
         // A hole reads as broken and a button reads as an entry. A nameless white pane reads as "there is
         // room for one here", which is what an empty cell of a list is.
-        command("presets")
-        pump { screens.page?.title?.startsWith("我的预设") == true }
-        val cell = screens.page!!.buttons.getValue(GALLERY_THIRD)
+        mainMenu()
+        val empty = MenuChrome.CONTENT_SLOTS.first { it !in screens.drawnListSlots }
+        val cell = screens.page!!.buttons.getValue(empty)
         assertEquals(Material.WHITE_STAINED_GLASS_PANE, cell.item.type)
         assertEquals("", cell.action)
         assertTrue(cell.item.itemMeta?.isHideTooltip == true)
@@ -674,42 +668,60 @@ class PomodoroIntegrationTest {
 
     // ── the preset editor ────────────────────────────────────────────────────────────────────
 
-    /** Opens the creator from the colonnade and waits for the editor page. */
+    /**
+     * Opens the creator from the recipe list and waits for the editor page.
+     *
+     * The create entry is the first cell of the list, so it is the one in the middle.
+     */
     private fun openCreator() {
         mainMenu()
-        click(CREATE_HEAD)
+        click(listSlot(0))
         pump { screens.page?.title == "新建预设" }
     }
 
-    /** Creates a custom preset through the editor and returns to the gallery. */
+    /** Creates a custom preset through the editor and returns to the recipe list. */
     private fun createPreset(workMinutes: Int = 1) {
         openCreator()
-        repeat(workMinutes) { click(WORK_HEAD) }
-        click(SAVE_CRYSTAL)
-        pump { screens.page?.title?.startsWith("我的预设") == true }
+        repeat(workMinutes) { clickItem(Material.IRON_PICKAXE) }
+        clickNamed("保存")
+        pump { screens.page?.title == "番茄钟" }
     }
 
     @Test fun `a custom preset is created in the editor and can then be started`() {
         openCreator()
-        click(WORK_HEAD)       // work duration +1 minute (the seed is 60 seconds)
-        click(SESSIONS_HEAD)   // sessions +1 (the seed is 2)
-        click(SAVE_CRYSTAL)
+        clickItem(Material.IRON_PICKAXE) // work duration +1 minute (the seed is 60 seconds)
+        clickNamed("轮工作")     // sessions +1 (the seed is 2)
+        clickNamed("保存")
 
-        pump { screens.page?.title?.startsWith("我的预设") == true }
-        // Built-in first, then the custom one the editor just wrote.
-        click(GALLERY_SECOND)
+        pump { screens.page?.title == "番茄钟" }
+        // The create entry first, then the built-in, then the custom one the editor just wrote.
+        click(listSlot(2))
         pump { state() == SessionState.WORK }
         assertEquals(120, session()!!.preset.workSeconds, "the edited work duration must be used")
         assertEquals(3, session()!!.preset.sessions, "and the edited round count")
         assertFalse(session()!!.preset.builtin, "a custom preset must not claim to be built-in")
     }
 
+    /**
+     * The editor's fields carry their **values**.
+     *
+     * A name that carries a number cannot be a language key, so a key with a placeholder in it used
+     * to reach the player as "工作 {0} 分钟". The cell says what the value is.
+     */
+    @Test fun `the editor's fields show their values rather than their placeholders`() {
+        openCreator()
+        val field = screens.page!!.buttons.getValue(screens.slotWith(Material.IRON_PICKAXE))
+        val name = plain(field.item.itemMeta?.displayName())
+        assertTrue(name.contains("1"), "the work field must carry its number, was: $name")
+        assertFalse(name.contains("{0}"), "a placeholder reached the player: $name")
+    }
+
     @Test fun `an edited duration is clamped at the one-minute floor`() {
         openCreator()
-        repeat(5) { click(WORK_HEAD, right = true) }   // already at 60s, the domain floor
-        click(SAVE_CRYSTAL)
-        pump { screens.page?.title?.startsWith("我的预设") == true }
-        click(GALLERY_SECOND)
+        repeat(5) { clickItem(Material.IRON_PICKAXE, right = true) }   // already at 60s, the domain floor
+        clickNamed("保存")
+        pump { screens.page?.title == "番茄钟" }
+        click(listSlot(2))
         pump { state() == SessionState.WORK }
         assertEquals(60, session()!!.preset.workSeconds, "the domain floor must hold")
     }
@@ -717,34 +729,34 @@ class PomodoroIntegrationTest {
     @Test fun `discarding a new preset leaves nothing stored`() {
         openCreator()
         click(BACK_CRYSTAL)
-        pump { screens.page?.title?.startsWith("我的预设") == true }
-        // Only the built-in remains in the gallery.
-        assertFalse(hasPresetAt(GALLERY_SECOND), "a discarded draft must not be stored")
+        pump { screens.page?.title == "番茄钟" }
+        // Only the built-in and the create entry remain in the list.
+        assertEquals(2, screens.elements.size, "a discarded draft must not be stored")
     }
 
     @Test fun `editing a stored preset changes the stored row rather than adding one`() {
         createPreset(workMinutes = 1)                    // 60s + 1 minute = 120s
-        click(GALLERY_SECOND, right = true)              // right-click opens the editor
+        click(listSlot(2), right = true)                 // right-click opens the editor
         pump { screens.page?.title == "编辑预设" }
-        click(WORK_HEAD, right = true)                   // 120s back to 60s
-        click(SAVE_CRYSTAL)
-        pump { screens.page?.title?.startsWith("我的预设") == true }
-        assertFalse(hasPresetAt(GALLERY_THIRD), "editing must not add a preset")
+        clickItem(Material.IRON_PICKAXE, right = true)    // 120s back to 60s
+        clickNamed("保存")
+        pump { screens.page?.title == "番茄钟" }
+        assertEquals(3, screens.elements.size, "editing must not add a preset")
 
-        click(GALLERY_SECOND)
+        click(listSlot(2))
         pump { state() == SessionState.WORK }
         assertEquals(60, session()!!.preset.workSeconds, "the stored preset must have been updated")
     }
 
     @Test fun `the editor resets the numbers without touching the name`() {
         createPreset(workMinutes = 6)                    // 60s + 6 minutes = 420s
-        click(GALLERY_SECOND, right = true)
+        click(listSlot(2), right = true)
         pump { screens.page?.title == "编辑预设" }
-        click(RESET_HEAD)
+        clickNamed("恢复默认")
         pump { sawText("恢复") }
-        click(SAVE_CRYSTAL)
-        pump { screens.page?.title?.startsWith("我的预设") == true }
-        click(GALLERY_SECOND)
+        clickNamed("保存")
+        pump { screens.page?.title == "番茄钟" }
+        click(listSlot(2))
         pump { state() == SessionState.WORK }
         assertEquals(60, session()!!.preset.workSeconds, "reset returns to the built-in default")
     }
@@ -752,13 +764,13 @@ class PomodoroIntegrationTest {
     // ── copying and deleting ─────────────────────────────────────────────────────────────────
 
     @Test fun `right-clicking a built-in preset copies it instead of editing it`() {
-        openGallery()
-        click(GALLERY_FIRST, right = true)   // built-ins cannot be edited, so this copies
+        mainMenu()
+        click(listSlot(1), right = true)   // built-ins cannot be edited, so this copies
         pump { screens.page?.title == "新建预设" }
         // The copy is a draft until saved, and it is a custom preset, not the built-in.
-        click(SAVE_CRYSTAL)
-        pump { screens.page?.title?.startsWith("我的预设") == true }
-        click(GALLERY_SECOND)
+        clickNamed("保存")
+        pump { screens.page?.title == "番茄钟" }
+        click(listSlot(2))
         pump { state() == SessionState.WORK }
         assertFalse(session()!!.preset.builtin, "a copy of a built-in must be an editable custom preset")
         assertEquals(60, session()!!.preset.workSeconds)
@@ -766,45 +778,42 @@ class PomodoroIntegrationTest {
 
     @Test fun `the editor can save a duplicate that does not collide with the original name`() {
         createPreset()
-        val original = screens.page!!.buttons.keys.first { it == GALLERY_SECOND }
-        assertNotNull(original)
-        click(GALLERY_SECOND, right = true)
+        click(listSlot(2), right = true)
         pump { screens.page?.title == "编辑预设" }
-        click(DUPLICATE_CRYSTAL)
+        clickNamed("存为副本")
         pump { sawText("已存为") }
         // Two custom presets now, under different labels.
         pump { screens.page?.title == "编辑预设" }
         click(BACK_CRYSTAL)
-        pump { screens.page?.title?.startsWith("我的预设") == true }
-        assertTrue(hasPresetAt(GALLERY_SECOND), "the original stays")
-        assertTrue(hasPresetAt(GALLERY_THIRD), "and the copy is added")
+        pump { screens.page?.title == "番茄钟" }
+        assertEquals(4, screens.elements.size, "the original stays and the copy is added")
     }
 
     @Test fun `deleting a custom preset asks first and then removes it`() {
         createPreset()
-        click(GALLERY_SECOND, shift = true)
+        click(listSlot(2), shift = true)
         pump { screens.page?.title == "确认删除" }
         // Backing out leaves the preset alone.
         click(CONFIRM_NO)
-        pump { screens.page?.title?.startsWith("我的预设") == true }
-        assertTrue(hasPresetAt(GALLERY_SECOND), "cancelling must not delete")
+        pump { screens.page?.title == "番茄钟" }
+        assertTrue(hasPresetAt(listSlot(2)), "cancelling must not delete")
 
-        click(GALLERY_SECOND, shift = true)
+        click(listSlot(2), shift = true)
         pump { screens.page?.title == "确认删除" }
         click(CONFIRM_YES)
         pump { sawText("已删除") }
-        pump { screens.page?.title?.startsWith("我的预设") == true }
-        assertFalse(hasPresetAt(GALLERY_SECOND), "confirming must delete it")
+        pump { screens.page?.title == "番茄钟" }
+        assertEquals(2, screens.elements.size, "confirming must delete it")
     }
 
     @Test fun `a built-in preset cannot be deleted even by shift-clicking it`() {
-        openGallery()
-        click(GALLERY_FIRST, shift = true)
+        mainMenu()
+        click(listSlot(1), shift = true)
         // No confirmation page, no deletion: the built-in is still there.
         server.scheduler.performTicks(1)
         drainMessages()
         assertTrue(
-            hasPresetAt(GALLERY_FIRST),
+            hasPresetAt(listSlot(1)),
             "a built-in must survive a delete gesture; said=$said",
         )
         assertTrue(said.isEmpty() || !sawText("已删除"), "and must not claim to have deleted it")
@@ -821,6 +830,27 @@ class PomodoroIntegrationTest {
         assertNull(session(), "a stale timer must not resume under a new context")
         // And the routes are back, so the feature works again rather than half-dying on reload.
         assertTrue(host.commands.hasRoute("pomodoro"))
+    }
+
+    @Test fun `a reload loads the focus total for players already online`() {
+        command("start", "standard")
+        pump { state() == SessionState.WORK }
+        repeat(60) { turn() }
+        assertEquals(SessionState.WORK_COMPLETED, state())
+        // The credit is settled on the way out of the completed round, exactly as a player leaves it.
+        command("next")
+        pump { state() == SessionState.BREAK }
+
+        // A reload has no join event to hang the read on: the context must load everybody who is
+        // online, or the chat card and the profile panel would say "0" until they reconnected.
+        context.close()
+        context = PomodoroContext(host, settings, ui = { screens })
+        context.start()
+        pump {
+            Bukkit.getServicesManager().load(FocusAPI::class.java)
+                ?.totalFocusSeconds(player.uniqueId) == 60L
+        }
+        assertEquals(60L, Bukkit.getServicesManager().load(FocusAPI::class.java)!!.totalFocusSeconds(player.uniqueId))
     }
 
     @Test fun `a player who quits is forgotten`() {

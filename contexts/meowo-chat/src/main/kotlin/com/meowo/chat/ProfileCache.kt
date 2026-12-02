@@ -1,6 +1,7 @@
 package com.meowo.chat
 
 import com.meowo.api.EconomyAPI
+import com.meowo.api.FocusAPI
 import com.meowo.platform.ChatLine
 import com.meowo.platform.Durations
 import com.meowo.platform.Messages
@@ -39,8 +40,7 @@ class ProfileCache(private val host: PlatformHost) {
         val name: String,
         val uuid: UUID,
         val firstJoined: Long,
-        val playtimeMinutes: Int,
-        val sessionStart: Long,
+        val playtimeTicks: Int,
         val balance: String?,
     )
 
@@ -67,8 +67,8 @@ class ProfileCache(private val host: PlatformHost) {
             name = player.name,
             uuid = player.uniqueId,
             firstJoined = runCatching { player.firstPlayed }.getOrDefault(now),
-            playtimeMinutes = runCatching { player.getStatistic(Statistic.PLAY_ONE_MINUTE) }.getOrDefault(0),
-            sessionStart = now,
+            // The statistic is a tick counter despite its name; `Durations` owns the conversion.
+            playtimeTicks = runCatching { player.getStatistic(Statistic.PLAY_ONE_MINUTE) }.getOrDefault(0),
             balance = null,
         )
         refreshBalance(player.uniqueId)
@@ -134,11 +134,18 @@ class ProfileCache(private val host: PlatformHost) {
                 click = ClickEvent.copyToClipboard(profile.uuid.toString()),
             ),
             Row(messages.text(viewer, "profile-joined"), stamp(viewer, profile.firstJoined)),
-            Row(messages.text(viewer, "profile-session"), Durations.since(profile.sessionStart)),
-            Row(messages.text(viewer, "profile-playtime"), Durations.short(profile.playtimeMinutes.toLong() * 60_000L)),
+            Row(messages.text(viewer, "profile-playtime"), Durations.fromTicks(profile.playtimeTicks.toLong())),
             Row(messages.text(viewer, "profile-balance"), profile.balance ?: messages.text(viewer, "profile-unknown")),
+            // The focus the player has logged. Read from the focus context at render time rather
+            // than kept here: the number moves while the player works, and a card that is
+            // rebuilt on every hover should show the number as it is now.
+            Row(messages.text(viewer, "profile-focus"), Durations.short(focusSeconds(profile.uuid) * 1000L)),
         ),
     )
+
+    /** The focused seconds the focus context has for [player]; zero when it is not running. */
+    private fun focusSeconds(player: UUID): Long =
+        Bukkit.getServicesManager().load(FocusAPI::class.java)?.totalFocusSeconds(player) ?: 0L
 
     /** One line of a card. [hint] and [click] make the **value** interactive, never the whole card. */
     private class Row(val label: String, val value: String, val hint: String? = null, val click: ClickEvent<*>? = null)

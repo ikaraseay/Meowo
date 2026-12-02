@@ -1,6 +1,7 @@
 package com.meowo.ui
 
 import com.meowo.api.UIAPI
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -45,5 +46,15 @@ class UIButtonsTest {
     @Test fun `a blank requirement on an override falls back to the config's`() {
         val override = UIAPI.UIElement("CLOCK", "n", emptyList(), "@close")
         assertFalse(UIButtons.visible(plain.copy(permission = "meowo.admin"), override) { false })
+    }
+
+    @Test fun `an override that only changes what a cell says keeps the config's icon`() {
+        // A module that fills in a number has no business choosing the picture around it: the
+        // icon, action and colour stay the screen's, and only the text is replaced.
+        val override = UIAPI.UIElement("", "工作 25 分钟", listOf("value"))
+        val merged = UIButtons.withActionFrom(override, plain)
+        assertEquals("CLOCK", merged.icon)
+        assertEquals("@close", merged.action)
+        assertEquals("工作 25 分钟", merged.name)
     }
 }

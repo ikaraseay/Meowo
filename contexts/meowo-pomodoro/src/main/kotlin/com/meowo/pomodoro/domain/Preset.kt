@@ -1,5 +1,7 @@
 package com.meowo.pomodoro.domain
 
+import java.util.UUID
+
 /**
  * One Pomodoro recipe — work/break durations, how many cycles before a long break, and the look.
  *
@@ -58,3 +60,20 @@ data class Preset(
             name.isNotBlank() && name.length <= NAME_MAX && name.none { it.isISOControl() || it == '§' }
     }
 }
+
+/**
+ * A preset together with the player who created it.
+ *
+ * Presets are a **shared library**: every player sees every preset, and anybody may start one.
+ * What the owner alone may do is change it or remove it, so the owner has to travel with the
+ * preset — otherwise a shared list would have to ask the database who owns each row every time
+ * it is drawn.
+ *
+ * [ownerName] is stored next to the owner rather than looked up, because a name lookup for an
+ * offline player is a blocking read on the tick thread, and the label is only ever decoration.
+ */
+data class OwnedPreset(
+    val owner: UUID,
+    val ownerName: String,
+    val preset: Preset,
+)

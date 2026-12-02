@@ -72,7 +72,7 @@ class MenuChromeTest {
         assertEquals(listOf(5, 14), MenuChrome.centeredSlots(2, MenuChrome.BACKPACK_CONTENT_SLOTS))
         assertEquals(setOf(13, 14, 15), MenuChrome.centeredSlots(3, MenuChrome.BACKPACK_CONTENT_SLOTS).toSet())
         assertEquals(listOf(0, 9, 18), listOf(
-            MenuChrome.BACKPACK_FAVORITES_SLOT, MenuChrome.BACKPACK_MAIL_SLOT, MenuChrome.BACKPACK_SETTINGS_SLOT,
+            MenuChrome.BACKPACK_FAVORITES_SLOT, MenuChrome.BACKPACK_PROFILE_SLOT, MenuChrome.BACKPACK_SETTINGS_SLOT,
         ))
         assertEquals(slots.size, slots.toSet().size)
         assertEquals((0..2).flatMap { row -> (3..7).map { row * 9 + it } }.toSet(), MenuChrome.BACKPACK_CONTENT_SLOTS.toSet())

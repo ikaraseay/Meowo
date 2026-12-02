@@ -1,6 +1,7 @@
 package com.meowo.pomodoro.infrastructure.persistence
 
 import com.meowo.pomodoro.application.repository.PresetRepository
+import com.meowo.pomodoro.domain.OwnedPreset
 import com.meowo.pomodoro.domain.Preset
 import java.nio.file.Path
 import java.sql.Connection
@@ -37,6 +38,7 @@ class SqlitePresetRepository(path: Path) : PresetRepository {
                 s.execute(
                     """CREATE TABLE IF NOT EXISTS preset (
                         owner TEXT NOT NULL,
+                        owner_name TEXT NOT NULL DEFAULT '',
                         preset_id TEXT NOT NULL,
                         name TEXT NOT NULL,
                         icon TEXT NOT NULL,
@@ -48,9 +50,29 @@ class SqlitePresetRepository(path: Path) : PresetRepository {
                         PRIMARY KEY(owner, preset_id)
                     )"""
                 )
+                addOwnerNameColumn(s)
             }
         } catch (e: Exception) {
             db.close(); worker.shutdown(); throw e
+        }
+    }
+
+    /**
+     * Adds the `owner_name` column to a table written by an older version.
+     *
+     * SQLite has no `ADD COLUMN IF NOT EXISTS`, so the columns are read first and the statement
+     * only runs when the column is genuinely missing. The migration is deliberately tiny: one
+     * column, one default, and an empty name for the rows that were written before it existed —
+     * a nameless owner is a label that reads "someone", which is honest for a row from before the
+     * server tracked names.
+     */
+    private fun addOwnerNameColumn(statement: java.sql.Statement) {
+        val columns = mutableSetOf<String>()
+        statement.executeQuery("PRAGMA table_info(preset)").use { rows ->
+            while (rows.next()) columns += rows.getString("name")
+        }
+        if ("owner_name" !in columns) {
+            statement.execute("ALTER TABLE preset ADD COLUMN owner_name TEXT NOT NULL DEFAULT ''")
         }
     }
 
@@ -63,14 +85,36 @@ class SqlitePresetRepository(path: Path) : PresetRepository {
             s.setString(1, owner.toString())
             s.executeQuery().use { r ->
                 buildList {
-                    while (r.next()) add(r.toPreset(owner = owner, builtin = false))
+                    while (r.next()) add(r.toPreset(builtin = false))
                 }
             }
         }
     }
 
     @Synchronized
-    override fun save(owner: UUID, preset: Preset, limit: Int): CompletableFuture<Preset> = submit {
+    override fun everyone(): CompletableFuture<List<OwnedPreset>> = submit {
+        db.prepareStatement(
+            "SELECT owner,owner_name,preset_id,name,icon,enchanted,work_seconds,break_seconds,long_break_seconds,sessions " +
+                "FROM preset ORDER BY owner,preset_id"
+        ).use { s ->
+            s.executeQuery().use { r ->
+                buildList {
+                    while (r.next()) {
+                        add(
+                            OwnedPreset(
+                                owner = UUID.fromString(r.getString("owner")),
+                                ownerName = r.getString("owner_name"),
+                                preset = r.toPreset(builtin = false),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    override fun save(owner: UUID, ownerName: String, preset: Preset, limit: Int): CompletableFuture<Preset> = submit {
         require(!preset.builtin) { "PresetRepository stores only custom presets" }
         db.createStatement().use { it.execute("BEGIN IMMEDIATE") }
         try {
@@ -89,22 +133,24 @@ class SqlitePresetRepository(path: Path) : PresetRepository {
                 }
             }
             db.prepareStatement(
-                """INSERT INTO preset(owner,preset_id,name,icon,enchanted,work_seconds,break_seconds,long_break_seconds,sessions)
-                   VALUES(?,?,?,?,?,?,?,?,?)
+                """INSERT INTO preset(owner,owner_name,preset_id,name,icon,enchanted,work_seconds,break_seconds,long_break_seconds,sessions)
+                   VALUES(?,?,?,?,?,?,?,?,?,?)
                    ON CONFLICT(owner,preset_id) DO UPDATE SET
+                     owner_name=excluded.owner_name,
                      name=excluded.name, icon=excluded.icon, enchanted=excluded.enchanted,
                      work_seconds=excluded.work_seconds, break_seconds=excluded.break_seconds,
                      long_break_seconds=excluded.long_break_seconds, sessions=excluded.sessions""".trimIndent()
             ).use { s ->
                 s.setString(1, owner.toString())
-                s.setString(2, preset.id)
-                s.setString(3, preset.name)
-                s.setString(4, preset.icon)
-                s.setInt(5, if (preset.enchanted) 1 else 0)
-                s.setInt(6, preset.workSeconds)
-                s.setInt(7, preset.breakSeconds)
-                s.setInt(8, preset.longBreakSeconds)
-                s.setInt(9, preset.sessions)
+                s.setString(2, ownerName)
+                s.setString(3, preset.id)
+                s.setString(4, preset.name)
+                s.setString(5, preset.icon)
+                s.setInt(6, if (preset.enchanted) 1 else 0)
+                s.setInt(7, preset.workSeconds)
+                s.setInt(8, preset.breakSeconds)
+                s.setInt(9, preset.longBreakSeconds)
+                s.setInt(10, preset.sessions)
                 s.executeUpdate()
             }
             db.createStatement().use { it.execute("COMMIT") }
@@ -128,7 +174,7 @@ class SqlitePresetRepository(path: Path) : PresetRepository {
     override fun find(owner: UUID, presetId: String): CompletableFuture<Preset?> = submit {
         db.prepareStatement("SELECT preset_id,name,icon,enchanted,work_seconds,break_seconds,long_break_seconds,sessions FROM preset WHERE owner=? AND preset_id=?").use { s ->
             s.setString(1, owner.toString()); s.setString(2, presetId)
-            s.executeQuery().use { r -> if (r.next()) r.toPreset(owner = owner, builtin = false) else null }
+            s.executeQuery().use { r -> if (r.next()) r.toPreset(builtin = false) else null }
         }
     }
 
@@ -150,7 +196,7 @@ class SqlitePresetRepository(path: Path) : PresetRepository {
         }
     }
 
-    private fun java.sql.ResultSet.toPreset(@Suppress("UNUSED_PARAMETER") owner: UUID, builtin: Boolean): Preset = Preset(
+    private fun java.sql.ResultSet.toPreset(builtin: Boolean): Preset = Preset(
         id = getString("preset_id"),
         name = getString("name"),
         icon = getString("icon"),

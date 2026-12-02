@@ -2,6 +2,7 @@ package com.meowo.pomodoro.application
 
 import com.meowo.pomodoro.PomodoroSettings
 import com.meowo.pomodoro.application.repository.PresetRepository
+import com.meowo.pomodoro.domain.OwnedPreset
 import com.meowo.pomodoro.domain.Preset
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -22,14 +23,32 @@ class PresetService(
 
     private val cache = mutableMapOf<UUID, List<Preset>>()
 
+    /**
+     * The shared library: every custom preset on the server, with its owner.
+     *
+     * Cached like the per-player list, and invalidated by **every** write — a write by one player
+     * changes what another player sees, so the shared entry cannot survive a save the way a
+     * per-player entry can.
+     */
+    @Volatile
+    private var shared: List<OwnedPreset>? = null
+
     /** The player's full preset list, builtin first (by id) then custom (by id). */
     fun list(owner: UUID): CompletableFuture<List<Preset>> {
         cache[owner]?.let { return CompletableFuture.completedFuture(it) }
-        val builtins = settings().builtinPresets.map(::toPreset)
+        val builtins = builtins()
         return repository.all(owner).thenApply { customs ->
             (builtins + customs).also { cache[owner] = it }
         }
     }
+
+    /**
+     * The built-in recipes, as they are on every server.
+     *
+     * They are read from the configuration rather than from storage, so the list is available
+     * without touching the database — which is what lets the shared list be drawn from two sources.
+     */
+    fun builtins(): List<Preset> = settings().builtinPresets.map(::toPreset)
 
     /** Single lookup across builtin + custom. Returns null when not found. */
     fun find(owner: UUID, presetId: String): CompletableFuture<Preset?> {
@@ -38,8 +57,22 @@ class PresetService(
         return repository.find(owner, presetId)
     }
 
+    /**
+     * Every custom preset on the server, newest owner first.
+     *
+     * The built-ins are **not** here: they are the same on every server and are added by the
+     * caller, which is what lets the shared list stay a list of rows that really exist.
+     */
+    fun everyone(): CompletableFuture<List<OwnedPreset>> {
+        shared?.let { return CompletableFuture.completedFuture(it) }
+        return repository.everyone().thenApply { loaded ->
+            shared = loaded
+            loaded
+        }
+    }
+
     /** Inserts a new custom preset. The caller supplies a freshly-generated UUID. */
-    fun save(owner: UUID, preset: Preset): CompletableFuture<Preset> {
+    fun save(owner: UUID, ownerName: String, preset: Preset): CompletableFuture<Preset> {
         require(!preset.builtin) { "cannot save a builtin preset" }
         /**
          * The cache is invalidated **inside** the returned future, not beside it.
@@ -53,9 +86,10 @@ class PresetService(
          * Invalidating inside `thenApply` puts the removal **before** the future completes, so
          * awaiting the returned future means the cache is already gone.
          */
-        return repository.save(owner, preset.asCustom(), settings().customPresetLimit)
+        return repository.save(owner, ownerName, preset.asCustom(), settings().customPresetLimit)
             .thenApply { saved ->
                 cache.remove(owner)
+                shared = null
                 saved
             }
     }
@@ -67,12 +101,14 @@ class PresetService(
         return repository.delete(owner, presetId)
             .thenApply { deleted ->
                 cache.remove(owner)
+                shared = null
                 deleted
             }
     }
 
     override fun close() {
         cache.clear()
+        shared = null
         repository.close()
     }
 

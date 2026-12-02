@@ -153,7 +153,15 @@ object MenuChrome {
     val FUNCTION_COLUMN = listOf(19, 28, 10, 37, 1, 46)
 
     const val BACKPACK_FAVORITES_SLOT = 0
-    const val BACKPACK_MAIL_SLOT = 9
+
+    /**
+     * The backpack's second cell: the player's own record.
+     *
+     * It used to be the mailbox. The mailbox is still one click away — it lives inside the
+     * profile — but the cell itself now answers the question a player actually has about the
+     * middle of the menu: what is *mine*.
+     */
+    const val BACKPACK_PROFILE_SLOT = 9
     const val BACKPACK_SETTINGS_SLOT = 18
 
     /** The 5×3 white rectangle of the backpack panel, in reading order. */

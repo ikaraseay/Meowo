@@ -83,6 +83,21 @@ screens:
       30: { icon: SPYGLASS, name: menu-rule-fair, lore: [menu-rule-fair-lore, menu-rule-fair-exploit], action: "@none" }
       32: { icon: EMERALD, name: menu-rule-trade, lore: [menu-rule-trade-lore, menu-rule-trade-pay], action: "@none" }
       34: { icon: LANTERN, name: menu-rule-public, lore: [menu-rule-public-lore, menu-rule-public-performance], action: "@none" }
+      # The pomodoro's own commands live here, in the page about commands — a screen that lists the
+      # rules of the server should also be the page that says how the timer is driven.
+      41: { icon: CLOCK, name: menu-item-pomodoro-help, lore: [pomodoro-help, pomodoro-help-visuals], action: "pomodoro help", requires-route: pomodoro, color: 0xD6B0FF }
+
+  # The player's own record: who they are, how long they have been here, and what they have
+  # earned. It is a **backpack page**, so it opens beside the menu rather than replacing it.
+  menu-profile:
+    centered: true
+    title: menu-title-profile
+    layout: atlas
+    atlas-color: 0x9EE3DA
+    buttons:
+      # One card, not one item per line: the common fields are lore rows on the player's own head.
+      22: { icon: PLAYER_HEAD, name: menu-section-profile, lore: [], action: "@none" }
+      24: { icon: PAPER, name: menu-item-mail, lore: [menu-item-mail-lore, menu-nav-open], action: "meowo menu mail", requires-route: mail }
 
   menu-settings:
     centered: true
@@ -95,6 +110,10 @@ screens:
       30: { icon: PHANTOM_MEMBRANE, name: menu-item-phantom, lore: [menu-item-phantom-hint], action: "meowo phantom", permission: meowo.phantom, requires-route: phantom }
       32: { icon: SLIME_BLOCK, name: menu-item-size, lore: [menu-item-size-hint], action: "meowo size up", action-right: "meowo size down", action-shift: "meowo size reset", permission: meowo.size, requires-route: size }
       34: { icon: NAME_TAG, name: menu-item-nickname, lore: [menu-item-nickname-lore, menu-atlas-edit], action: "meowo nickname", permission: meowo.chat.use, requires-route: nickname }
+      # The two readouts of the focus timer. They were on the timer screen itself, where they
+      # crowded out the recipes; a display switch belongs with the other switches.
+      22: { icon: LIME_DYE, name: pomodoro-toggle-bossbar-on, lore: [pomodoro-click-left], action: "meowo menu focus bossbar", requires-route: pomodoro }
+      23: { icon: LIME_DYE, name: pomodoro-toggle-title-on, lore: [pomodoro-click-left], action: "meowo menu focus title", requires-route: pomodoro }
 
   menu-homes:
     centered: true
@@ -173,7 +192,8 @@ screens:
 
   pomodoro:
     centered: true
-    control-slots: [12, 13, 14, 15, 21, 22, 23, 24, 30, 31]
+    # Three verbs, and only three: the recipes are the screen, the session is the rail.
+    control-slots: [22, 23, 24]
     title: pomodoro-main-title
     layout: atlas
     atlas-color: 0xD6B0FF
@@ -182,32 +202,16 @@ screens:
       <<: [*nav, *paging, *readout]
       9: { <<: *nav-overview, glint: true }
       50: { icon: PAPER, name: pomodoro-status-name, action: "@none" }
-      12: { icon: WRITABLE_BOOK, name: pomodoro-action-create, lore: [pomodoro-do-create, menu-nav-open], action: "pomodoro create" }
-      13: { icon: BOOK, name: pomodoro-action-gallery, lore: [pomodoro-do-gallery, menu-nav-open], action: "pomodoro presets" }
-      14: { icon: KNOWLEDGE_BOOK, name: pomodoro-action-help, lore: [pomodoro-do-help], action: "pomodoro help" }
-      15: { icon: EXPERIENCE_BOTTLE, name: pomodoro-action-stats, lore: [pomodoro-do-stats], action: "pomodoro stats" }
-      21: { icon: CLOCK, name: pomodoro-action-start, lore: [pomodoro-do-start, menu-nav-open], action: "pomodoro presets" }
-      22: { icon: REDSTONE_TORCH, name: pomodoro-action-pause, lore: [pomodoro-do-pause], action: "pomodoro pause" }
-      23: { icon: BARRIER, name: pomodoro-action-stop, lore: [pomodoro-do-stop], action: "pomodoro stop" }
-      24: { icon: ARROW, name: pomodoro-action-next, lore: [pomodoro-do-next], action: "pomodoro next" }
-      30: { icon: LIME_DYE, name: pomodoro-toggle-bossbar-on, lore: [menu-atlas-toggle], action: "pomodoro visuals bossbar" }
-      31: { icon: LIME_DYE, name: pomodoro-toggle-title-on, lore: [menu-atlas-toggle], action: "pomodoro visuals title" }
-
-  pomodoro-gallery:
-    centered: true
-    control-slots: [38]
-    title: pomodoro-gallery-title
-    layout: atlas
-    atlas-color: 0xD6B0FF
-    content-slots: *grid
-    buttons:
-      <<: [*nav, *paging, *readout]
-      9: { <<: *nav-overview, glint: true }
-      38: { icon: WRITABLE_BOOK, name: pomodoro-action-create, lore: [pomodoro-do-create, menu-nav-open], action: "pomodoro create" }
+      # Frozen time for a paused timer, a fire for the break, a wall for the end: three pictures
+      # that say what they do without a word of lore.
+      22: { icon: BLUE_ICE, name: pomodoro-action-pause, lore: [pomodoro-do-pause], action: "pomodoro pause" }
+      23: { icon: CAMPFIRE, name: pomodoro-action-next, lore: [pomodoro-do-next], action: "pomodoro next" }
+      24: { icon: BARRIER, name: pomodoro-action-stop, lore: [pomodoro-do-stop], action: "pomodoro stop" }
 
   pomodoro-editor:
     centered: true
-    control-slots: [12, 13, 14, 15, 16, 21, 22, 38, 40, 42]
+    # The four verbs of the editor are on the rail; the six fields are the screen.
+    control-slots: [22, 38, 40, 42]
     title: pomodoro-editor-title
     layout: atlas
     atlas-color: 0xD6B0FF
@@ -216,10 +220,10 @@ screens:
       9: { <<: *nav-overview, glint: true }
       50: { icon: CLOCK, name: pomodoro-editor-preview, action: "@none" }
       12: { icon: NAME_TAG, name: pomodoro-editor-name, lore: [pomodoro-editor-name-help], action: "pomodoro editor name" }
-      13: { icon: IRON_PICKAXE, name: pomodoro-preset-work, lore: [pomodoro-editor-adjust-hint], action: "pomodoro editor work up", action-right: "pomodoro editor work down" }
-      14: { icon: APPLE, name: pomodoro-preset-break, lore: [pomodoro-editor-adjust-hint], action: "pomodoro editor break up", action-right: "pomodoro editor break down" }
-      15: { icon: CAKE, name: pomodoro-preset-long-break, lore: [pomodoro-editor-adjust-hint], action: "pomodoro editor long-break up", action-right: "pomodoro editor long-break down" }
-      16: { icon: CLOCK, name: pomodoro-preset-sessions, lore: [pomodoro-editor-adjust-hint], action: "pomodoro editor sessions up", action-right: "pomodoro editor sessions down" }
+      13: { icon: IRON_PICKAXE, name: pomodoro-preset-work, lore: [pomodoro-editor-field-work, pomodoro-editor-adjust-hint], action: "pomodoro editor work up", action-right: "pomodoro editor work down" }
+      14: { icon: APPLE, name: pomodoro-preset-break, lore: [pomodoro-editor-field-break, pomodoro-editor-adjust-hint], action: "pomodoro editor break up", action-right: "pomodoro editor break down" }
+      15: { icon: CAKE, name: pomodoro-preset-long-break, lore: [pomodoro-editor-field-long-break, pomodoro-editor-adjust-hint], action: "pomodoro editor long-break up", action-right: "pomodoro editor long-break down" }
+      16: { icon: CLOCK, name: pomodoro-preset-sessions, lore: [pomodoro-editor-field-sessions, pomodoro-editor-adjust-hint], action: "pomodoro editor sessions up", action-right: "pomodoro editor sessions down" }
       21: { icon: PAINTING, name: pomodoro-editor-icon, lore: [pomodoro-editor-icon-help], action: "pomodoro editor icon up", action-right: "pomodoro editor icon down" }
       22: { icon: MILK_BUCKET, name: pomodoro-editor-reset, lore: [pomodoro-do-reset], action: "pomodoro editor reset" }
       38: { icon: LIME_CONCRETE, name: pomodoro-editor-save, lore: [menu-atlas-save], action: "pomodoro editor save" }

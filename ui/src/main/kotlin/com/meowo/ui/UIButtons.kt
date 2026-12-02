@@ -46,6 +46,9 @@ object UIButtons {
      * gesture, and that is not the same as having two.
      */
     fun withActionFrom(element: UIAPI.UIElement, button: UIButton): UIAPI.UIElement = element.copy(
+        // A blank icon means "keep the picture": an override that only changes what a cell *says*
+        // should not silently replace the picture the screen draws with it.
+        icon = element.icon.ifBlank { button.icon },
         action = element.action.ifBlank { button.action },
         actionRight = element.actionRight ?: button.actionRight,
         actionShift = element.actionShift ?: button.actionShift,

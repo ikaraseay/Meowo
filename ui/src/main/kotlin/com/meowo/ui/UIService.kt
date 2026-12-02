@@ -178,6 +178,7 @@ class UIService(
         pages.clear(viewer)
         navigation.clear(viewer)
         renderer.forget(viewer)
+        renderer.clearRateLimits(viewer)
     }
 
     /**

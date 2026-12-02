@@ -89,20 +89,21 @@ class HomeIntegrationTest {
     }
     private fun click(slot:Int,right:Boolean=false) { ui.click(slot,right);server.scheduler.performTicks(1) }
 
+    /** Clicks the cell whose name says [fragment]; the editor's verbs moved onto the gray rail. */
+    private fun clickNamed(fragment:String) {
+        val slot=ui.slotNamed(fragment)
+        assertTrue(slot>=0,"no cell says '$fragment'")
+        click(slot)
+    }
+
     /**
      * The cells of the map the home screens use.
      *
      * Named so a failure says which function moved rather than which integer did.
      */
     private companion object {
-        const val CONFIRM_YES = 43
-        const val CELL_COLOR = 25
-        const val CELL_BAR_ICON = 32
-        const val CELL_MENU_ICON = 30
-        const val CELL_VISIBLE = 34
-        const val COLOR_SEVENTH = 13
-        const val BAR_BOWTIE = 23
-        const val MENU_ICON_BELL = 22
+        /** The confirmation's mirror pair: cancel on the left, yes on the right. */
+        const val CONFIRM_YES = 17
     }
     private fun stand(x:Double,y:Double,z:Double) {
         val world=player.world;world.getBlockAt(kotlin.math.floor(x).toInt(),kotlin.math.floor(y).toInt()-1,kotlin.math.floor(z).toInt()).type=Material.STONE
@@ -129,7 +130,7 @@ class HomeIntegrationTest {
         // Six rows is the house minimum: the confirmation asked for three, and a three-row chest has no
         // bottom row to put the rail on — which is why the exit was silently missing rather than wrong.
         assertEquals(6,ui.page!!.rows)
-        val preview = ui.page!!.buttons.getValue(13)
+        val preview = ui.page!!.buttons.getValue(ui.slotWith(Material.WHITE_BED))
         assertEquals("@none", preview.action)
         assertTrue(preview.item.itemMeta.lore().orEmpty().none {
             net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(it).let { line ->
@@ -140,10 +141,10 @@ class HomeIntegrationTest {
         create();assertEquals(BigDecimal("9500.00"),balance());assertEquals(BigDecimal("500.00"),settlement().treasury().await())
         assertTrue(packets.any { it.first=="track" && it.second.slot==1 })
         command("rename","1","樱花之家");pump { context.homes(player.uniqueId)[0].name=="樱花之家" }
-        click(CELL_COLOR);click(COLOR_SEVENTH);pump { context.homes(player.uniqueId)[0].color==Home.COLORS.getValue("pink") }
-        click(CELL_BAR_ICON);click(BAR_BOWTIE);pump { context.homes(player.uniqueId)[0].style=="bowtie" && ui.page?.title?.startsWith("编辑")==true }
-        click(CELL_MENU_ICON);click(MENU_ICON_BELL);pump { context.homes(player.uniqueId)[0].item=="BELL" }
-        click(CELL_VISIBLE);pump { !context.homes(player.uniqueId)[0].visible };assertTrue(packets.any { it.first=="untrack" })
+        clickNamed("选择颜色");click(ui.drawnListSlots[6]);pump { context.homes(player.uniqueId)[0].color==Home.COLORS.getValue("pink") }
+        clickNamed("定位栏图标");clickNamed("蝴蝶结");pump { context.homes(player.uniqueId)[0].style=="bowtie" && ui.page?.title?.startsWith("编辑")==true }
+        clickNamed("菜单物品图标");click(ui.drawnListSlots[5]);pump { context.homes(player.uniqueId)[0].item=="BELL" }
+        clickNamed("导航：显示");pump { !context.homes(player.uniqueId)[0].visible };assertTrue(packets.any { it.first=="untrack" })
         assertEquals(BigDecimal("9500.00"),balance());context.close();start()
         val saved=context.homes(player.uniqueId).single();assertEquals("樱花之家",saved.name);assertEquals("bowtie",saved.style);assertFalse(saved.visible)
         stand(40.5,65.0,40.5);ui.page=null;command("gui","set","1");pump { ui.page?.title=="确认家园操作" };click(CONFIRM_YES)

@@ -2,6 +2,38 @@
 
 > **当前基线见 [minimax/README.md 的「当前基线」一节](minimax/README.md#当前基线2026-12-02-实测)。** 测试数与覆盖率集中记录在那里。
 
+## 2026-12-02 菜单点击频率限制（26.0.1）
+
+| 项目 | 结果 | 证据 |
+|---|---|---|
+| 菜单命令按功能族共享冷却，而不是所有按钮一刀切 | 通过 | `MenuRateLimitsTest`、`MenuRateLimits` |
+| 番茄钟编辑器保留快速连点，开始/创建有更长冷却 | 通过 | `MenuRateLimitsTest` |
+| 导航、返回、关闭、翻页保持即时响应 | 通过 | `UIRenderer.dispatch`、`MenuRateLimitsTest` |
+| 分享继续使用菜单上下文自带的 5 秒冷却，不重复等待 | 通过 | `MenuRateLimitsTest`、`MainMenuIntegrationTest` |
+| 被拦下的第一次点击提示，同一窗口内继续点击不刷屏 | 通过 | `MenuRateLimitsTest` |
+| 玩家退服清理冷却状态，`meowo.admin` 可绕过 | 通过 | `UIService.quit`、`UIRenderer` |
+
+`check build` 通过 1538 项测试，总体行覆盖率 83.53%，economy domain 行覆盖率 94.74%。中英各 799 个语言键。
+
+## 2026-12-02 个人信息与共享番茄钟（26.0.1）
+
+| 项目 | 结果 | 证据 |
+|---|---|---|
+| 聊天栏的「资料」卡多一行「学习时间」，数值来自 `FocusAPI` | 通过 | `ProfileCache`、`PomodoroIntegrationTest` |
+| 背包侧「邮箱」改为「个人信息」，汇总名字、UUID、注册、在线、累计、学习时间与余额 | 通过 | `MenuContext`、`MenuRenderingTest` |
+| 专注程度与货币数量在个人信息面板中展示，不在番茄钟页 | 通过 | `MenuContext.profileCells` |
+| 番茄钟的成就/预设库对所有玩家共享，只有所有者能改删，别人可复制 | 通过 | `PresetServiceTest`、`SqlitePresetRepositoryTest` |
+| 番茄钟主屏只保留暂停、进入休息、结束；开始、预设管理不再占功能键 | 通过 | `PomodoroIntegrationTest`、`MenuRenderingTest` |
+| 预设编辑器的字段显示真实数值，不再出现 `{0}` 占位符 | 通过 | `PomodoroIntegrationTest` |
+| 新建/编辑预设的保存按钮在白色内容区，重置/副本/删除在灰色导轨 | 通过 | `PomodoroIntegrationTest`、`MenuRenderingTest` |
+| 进度条与屏幕标题开关搬到个人设置，并原位刷新 | 通过 | `MainMenuIntegrationTest` |
+| 番茄钟命令帮助从番茄钟页移到帮助与规章页 | 通过 | `MainMenuIntegrationTest` |
+| 个人设置中的「进度条 / 屏幕标题」开关标明属于番茄钟 | 通过 | `MainMenuIntegrationTest`、`PomodoroIntegrationTest` |
+| 个人信息压缩为一张玩家卡，常用字段集中在该物品 lore 中 | 通过 | `UILoaderTest`、`MenuRenderingTest` |
+| 「在线时长」「累计在线」不再重复；累计游戏时间按 tick 正确换算 | 通过 | `DurationsTest`、`ProfileCache` |
+
+`check build` 通过 1529 项测试，总体行覆盖率 83.53%，economy domain 行覆盖率 94.74%。中英各 798 个语言键。
+
 ## 2026-12-02 聊天栏按钮与手上的物品（26.0.1）
 
 | 项目 | 结果 | 证据 |
@@ -20,7 +52,7 @@
 只针对**客户端带来的**内容（聊天边界已经在做），插件自己写的按钮通过一个显式开关保留；不写这个
 开关的调用方仍然被净化。
 
-`check build` 通过 1539 项测试，总体行覆盖率 83.88%，economy domain 行覆盖率 94.74%。中英各 785 个语言键。
+`check build` 通过 1520 项测试，总体行覆盖率 83.88%，economy domain 行覆盖率 94.74%。中英各 785 个语言键。
 
 物品在聊天栏里原来只是「材料名 ×数量」一句话，等于用文字描述了一件物品。现在聊天栏里的名字挂
 着**物品本身**（Paper 由物品栈直接生成悬浮卡：原名、原说明、附魔与属性都在里面），说明也逐行

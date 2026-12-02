@@ -51,6 +51,26 @@ class FakeUI(private val messages: Messages) : UIAPI {
     var lastScreen: String? = null
 
     /**
+     * Where the list's cells were drawn, in the order they were handed over.
+     *
+     * A test that wants "the second preset" asks for it by position rather than by a slot number:
+     * the number is the renderer's arithmetic, and the arithmetic has its own test.
+     */
+    val drawnListSlots: List<Int> get() = listSlots
+
+    /** The slot whose name contains [fragment], or -1 when no cell says it. */
+    fun slotNamed(fragment: String): Int =
+        page?.buttons?.entries?.firstOrNull { (_, cell) ->
+            val name = cell.item.itemMeta?.displayName()
+            name != null && net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+                .plainText().serialize(name).contains(fragment)
+        }?.key ?: -1
+
+    /** The slot whose item is of [material], or -1 when no cell shows it. */
+    fun slotWith(material: Material): Int =
+        page?.buttons?.entries?.firstOrNull { (_, cell) -> cell.item.type == material }?.key ?: -1
+
+    /**
      * How a command action is run.
      *
      * The production renderer calls `player.performCommand`, but MockBukkit's dispatch adds the alias prefix a
@@ -150,6 +170,9 @@ class FakeUI(private val messages: Messages) : UIAPI {
             shift = shift,
             right = right,
         )
+        // Nothing to run: a pane is not a button, and an empty command would be sent to the
+        // router as if the player had typed it.
+        if (action.isBlank()) return
         val element = elementAt(slot)
         if (action.startsWith("@")) {
             when (action) {
@@ -170,23 +193,24 @@ class FakeUI(private val messages: Messages) : UIAPI {
     }
 
     private fun elementIndex(slot: Int): Int {
-        val screen = current ?: return -1
-        val position = screen.contentSlots.indexOf(slot)
+        val position = listSlots.indexOf(slot)
         if (position < 0) return -1
-        val perPage = screen.contentSlots.size
+        val perPage = current?.contentSlots?.size ?: return -1
         return UIPaging.index(lastPage, perPage, position)
     }
 
     private var lastPage = 0
 
+    /** Where the list's elements were drawn, in the order they were handed over. */
+    private var listSlots: List<Int> = emptyList()
+
     /** Whose screen this is: the viewer's language decides the wording. */
     private var viewer: java.util.UUID? = null
 
     private fun elementAt(slot: Int): UIAPI.UIElement? {
-        val screen = current ?: return null
-        val position = screen.contentSlots.indexOf(slot)
+        val position = listSlots.indexOf(slot)
         if (position < 0) return null
-        val perPage = screen.contentSlots.size
+        val perPage = current?.contentSlots?.size ?: return null
         return elements.getOrNull(UIPaging.index(lastPage, perPage, position))
     }
 
@@ -205,18 +229,17 @@ class FakeUI(private val messages: Messages) : UIAPI {
         if (screen.chrome) {
             MenuChrome.frame(screen.rows).forEach { (slot, chrome) -> cells[slot] = Cell(chrome, "", null, null) }
         }
-
-        if (screen.isList) {
-            val perPage = screen.contentSlots.size
-            elements.drop(pageNumber * perPage).take(perPage).forEachIndexed { offset, element ->
-                val slot = screen.contentSlots[offset]
-                val shown = overrides[slot] ?: element
-                cells[slot] = Cell(item(shown, viewer), element.action, element.actionRight, element.actionShift)
-            }
-        }
+        // The chrome is **paint**, not content: a list cell is drawn over it rather than being
+        // kept out of it. The cells that own their slot are tracked apart, so a recipe is never
+        // kept out of the white area by the pane underneath it.
+        val owned = mutableSetOf<Int>()
 
         // A cell the module hid is not drawn at all, exactly as the renderer decides it: the slot goes
         // back to the chrome rather than showing a button whose only answer would be "no permission".
+        val pages = UIPaging.pages(elements.size, screen.contentSlots.size)
+        val controls = linkedMapOf<Int, Cell>()
+        val content = mutableListOf<Cell>()
+        var readout: Cell? = null
         screen.buttons.values.filter { visible(button = it, override = overrides[it.slot], viewer = viewer) }.forEach { button ->
             val shown = overrides[button.slot] ?: UIAPI.UIElement(
                 button.icon, button.name, button.lore, button.action, button.glint, button.actionRight, button.actionShift,
@@ -226,29 +249,80 @@ class FakeUI(private val messages: Messages) : UIAPI {
             // the same one the renderer uses — dropping it would leave a cell that looks clickable and does
             // nothing, and a second copy of the rule is a second thing to get wrong.
             if (button.action == "@page-previous" && pageNumber == 0) return@forEach
-            val pages = UIPaging.pages(elements.size, screen.contentSlots.size)
             if (button.action == "@page-next" && pageNumber + 1 >= pages) return@forEach
             val element = UIButtons.withActionFrom(shown, button)
             val merged = if (screen.isList && screen.layout == ScreenLayout.ATLAS && button.slot == screen.statusSlot) {
                 element.copy(lore = element.lore + messages.text(viewer, "menu-atlas-page", pageNumber + 1, pages))
             } else element
-            cells[button.slot] = Cell(
+            val cell = Cell(
                 item(merged, viewer),
                 merged.action,
                 merged.actionRight,
                 merged.actionShift,
             )
+            when {
+                // The navigation spine keeps the slots the shell gives it.
+                button.slot in MenuChrome.NAV_SLOTS -> { cells[button.slot] = cell; owned += button.slot }
+                // The readout sits on the panel's axis.
+                button.slot == screen.statusSlot -> readout = cell
+                // A function key goes to the gray frame, in mirror pairs.
+                button.slot in screen.controlSlots -> controls[button.slot] = cell
+                // Everything else is content, and content is centred on the white area.
+                else -> content += cell
+            }
+        }
+        readout?.let { cells[screen.statusSlot] = it; owned += screen.statusSlot }
+        val ordered = screen.controlSlots.mapNotNull { controls[it] }
+        MenuChrome.controlSlots(ordered.size, screen.isList).zip(ordered).forEach { (slot, cell) ->
+            cells[slot] = cell
+            owned += slot
         }
         // A cell the context supplies that the config did not declare: content only, no click.
         overrides.filterKeys { screen.button(it) == null && it !in screen.contentSlots }.forEach { (slot, element) ->
             cells[slot] = Cell(item(element, viewer), "", null, null)
+            owned += slot
+        }
+
+        // The list fills the white area, symmetrically, exactly as the renderer lays it out: the
+        // double has to place a list the way the server does, or a test that clicks "the second
+        // preset" would be clicking a cell the player never sees.
+        val perPage = screen.contentSlots.size
+        val pageElements = if (screen.isList) elements.drop(pageNumber * perPage).take(perPage) else emptyList()
+        val free = if (screen.isList) {
+            pageElements.mapIndexedNotNull { offset, entry ->
+                val slot = screen.contentSlots[offset]
+                if (slot in owned) null else slot to entry
+            }
+        } else emptyList()
+        val slots = when {
+            !screen.isList -> emptyList()
+            screen.centered && screen.contentSlots == MenuChrome.CONTENT_SLOTS ->
+                MenuChrome.centeredSlots(free.size, screen.contentSlots)
+            else -> free.map { it.first }
+        }
+        listSlots = slots
+        free.forEachIndexed { offset, (slot, entry) ->
+            val shown = overrides[slot] ?: entry
+            cells[slots[offset]] = Cell(item(shown, viewer), entry.action, entry.actionRight, entry.actionShift)
+        }
+
+        // The static cells are content too: they take what the list left, centred on the white area.
+        if (content.isNotEmpty()) {
+            val free2 = if (screen.isList) {
+                MenuChrome.CONTENT_SLOTS.filterNot { it in owned || it in listSlots }
+            } else {
+                MenuChrome.centeredSlots(content.size, MenuChrome.CONTENT_SLOTS)
+            }
+            content.zip(free2).forEach { (cell, slot) -> cells[slot] = cell }
         }
 
         if (screen.chrome && screen.rows == MenuChrome.ROW_RANGE.last) {
-            MenuChrome.BACK_CANDIDATES.filter { screen.button(it) == null && it !in overrides }.forEach { slot ->
+            // A cell that owns its slot keeps it: the function keys were moved onto the gray frame,
+            // and the frame's "go back" must not land on top of them.
+            MenuChrome.BACK_CANDIDATES.filter { it !in owned }.forEach { slot ->
                 cells[slot]?.let { cell -> cells[slot] = Cell(cell.item, "@back", cell.right, cell.shift) }
             }
-            MenuChrome.CLOSE_SLOTS.filter { screen.button(it) == null && it !in overrides }.forEach { slot ->
+            MenuChrome.CLOSE_SLOTS.filter { it !in owned }.forEach { slot ->
                 cells[slot]?.let { cell -> cells[slot] = Cell(cell.item, "@close", cell.right, cell.shift) }
             }
         }

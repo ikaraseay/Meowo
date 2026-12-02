@@ -104,7 +104,10 @@ class AvatarIntegrationTest {
         runtime.messages.load("zh_CN")
         server.dispatchCommand(player, "meowo menu settings")
         server.scheduler.performTicks(1)
-        val cell = requireNotNull(requireNotNull(ui.page) { "the menu must be opened through the UI service" }.buttons[30])
+        val cell = requireNotNull(
+            requireNotNull(ui.page) { "the menu must be opened through the UI service" }
+                .buttons[ui.slotWith(Material.PHANTOM_MEMBRANE)],
+        )
         assertEquals("阻止幻翼生成 · 已关闭", plain(cell))
         val lore = cell.item.itemMeta.lore().orEmpty().map { PlainTextComponentSerializer.plainText().serialize(it) }
         assertTrue(lore.any { it.contains("因你长时间未睡觉而触发的幻翼生成") })
@@ -112,7 +115,7 @@ class AvatarIntegrationTest {
         server.dispatchCommand(player, "meowo phantom")
         server.dispatchCommand(player, "meowo menu settings")
         server.scheduler.performTicks(1)
-        val again = requireNotNull(requireNotNull(ui.page).buttons[30])
+        val again = requireNotNull(requireNotNull(ui.page).buttons[ui.slotWith(Material.PHANTOM_MEMBRANE)])
         assertEquals("阻止幻翼生成 · 已开启", plain(again))
     }
 
@@ -131,14 +134,14 @@ class AvatarIntegrationTest {
         val player = addPlayer("Owner")
         server.dispatchCommand(player, "meowo menu settings")
         server.scheduler.performTicks(1)
-        val before = requireNotNull(requireNotNull(ui.page).buttons[30])
+        val before = requireNotNull(requireNotNull(ui.page).buttons[ui.slotWith(Material.PHANTOM_MEMBRANE)])
         assertEquals("阻止幻翼生成 · 已关闭", plain(before))
 
         val repaints = ui.refreshes
-        ui.click(30)
+        ui.click(ui.slotWith(Material.PHANTOM_MEMBRANE))
 
         assertTrue(ui.refreshes > repaints, "the menu must be repainted after the click")
-        val after = requireNotNull(requireNotNull(ui.page).buttons[30])
+        val after = requireNotNull(requireNotNull(ui.page).buttons[ui.slotWith(Material.PHANTOM_MEMBRANE)])
         assertEquals("阻止幻翼生成 · 已开启", plain(after))
     }
 
@@ -166,10 +169,10 @@ class AvatarIntegrationTest {
         server.dispatchCommand(player, "meowo menu settings")
         server.scheduler.performTicks(1)
         val page = requireNotNull(ui.page) { "the menu must be opened through the UI service" }
-        assertEquals(Material.WHITE_STAINED_GLASS_PANE, page.buttons[30]?.item?.type, "the phantom cell falls back to white glass")
-        assertEquals(Material.WHITE_STAINED_GLASS_PANE, page.buttons[32]?.item?.type, "the size cell falls back to white glass")
-        assertEquals("", page.buttons[30]?.action)
-        assertEquals("", page.buttons[32]?.action)
+        // A cell that is hidden is not drawn at all: the slot goes back to the chrome, and no cell
+        // anywhere on the page claims to be the switch.
+        assertTrue(page.buttons.values.none { it.item.type == Material.PHANTOM_MEMBRANE }, "the phantom cell must be gone")
+        assertTrue(page.buttons.values.none { it.item.type == Material.SLIME_BLOCK }, "the size cell must be gone")
     }
 
     @Test fun `avatar controls are grouped under personal settings`() {
@@ -180,10 +183,12 @@ class AvatarIntegrationTest {
         assertTrue(ui.page!!.buttons.values.none { it.item.type == Material.SLIME_BLOCK })
         server.dispatchCommand(player, "meowo menu settings")
         val page = requireNotNull(ui.page)
-        assertEquals(Material.PHANTOM_MEMBRANE, page.buttons[30]!!.item.type, "the phantom cell")
-        assertEquals(Material.SLIME_BLOCK, page.buttons[32]!!.item.type, "the size cell")
+        assertTrue(page.buttons.values.any { it.item.type == Material.PHANTOM_MEMBRANE }, "the phantom cell")
+        assertTrue(page.buttons.values.any { it.item.type == Material.SLIME_BLOCK }, "the size cell")
         // Empty feature cells are white glass, not a hole and not a button.
-        assertEquals(Material.WHITE_STAINED_GLASS_PANE, page.buttons[31]!!.item.type)
-        assertEquals("", page.buttons[31]!!.action)
+        val empty = page.buttons.entries.first { (slot, cell) ->
+            slot in com.meowo.platform.MenuChrome.CONTENT_SLOTS && cell.item.type == Material.WHITE_STAINED_GLASS_PANE
+        }
+        assertEquals("", empty.value.action)
     }
 }

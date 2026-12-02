@@ -5,6 +5,7 @@ import com.meowo.pomodoro.application.PomodoroEvent
 import com.meowo.pomodoro.application.PresetService
 import com.meowo.pomodoro.application.SessionService
 import com.meowo.pomodoro.domain.LocationSnapshot
+import com.meowo.pomodoro.domain.OwnedPreset
 import com.meowo.pomodoro.domain.PomodoroSession
 import com.meowo.pomodoro.domain.Preset
 import com.meowo.pomodoro.domain.SessionState
@@ -32,12 +33,14 @@ import org.bukkit.event.EventPriority
 import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerMoveEvent
+import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerTeleportEvent
 import org.bukkit.inventory.Inventory
 import org.bukkit.scheduler.BukkitTask
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.logging.Level
 
@@ -99,6 +102,15 @@ class PomodoroContext(
     private val titlePrefs = mutableMapOf<UUID, Boolean>()
 
     /**
+     * The focused seconds each player has logged.
+     *
+     * Read from storage once, when the player joins, and kept in memory afterwards: a consumer that
+     * asks on the chat path must not wait for a disk, and a counter that is a second behind is a
+     * counter nobody can tell is behind.
+     */
+    private val focusTotals = ConcurrentHashMap<UUID, Long>()
+
+    /**
      * The preset a player is editing, keyed by editor session. Held as a **working copy** so an
      * abandoned edit changes nothing: the row is only written on save, and cancel simply drops the
      * copy.
@@ -112,11 +124,11 @@ class PomodoroContext(
      * The preset list most recently shown to each player.
      *
      * Kept because two things need it without a database round trip: a copy is named so it does not
-     * collide with what the player already has, and the delete path has to know whether the row is
-     * built-in. Both are reads of the list the player is looking at, so holding it is not a cache with a
-     * staleness problem — it is the screen.
+     * collide with what the player already has, and a cell's index has to mean the row the player
+     * actually clicked. Both are reads of the list the player is looking at, so holding it is not a
+     * cache with a staleness problem — it is the screen.
      */
-    private val galleryPages = mutableMapOf<UUID, List<Preset>>()
+    private val galleryPages = mutableMapOf<UUID, List<PresetRow>>()
 
     private val presetMenuRequests = mutableMapOf<UUID, Any>()
 
@@ -130,7 +142,18 @@ class PomodoroContext(
      */
     private val openScreens = mutableMapOf<UUID, Screen>()
 
-    private enum class Screen { MAIN, GALLERY, EDITOR, CONFIRM }
+    private enum class Screen { MAIN, EDITOR, CONFIRM }
+
+    /**
+     * One row of the shared preset list.
+     *
+     * The list everybody sees is the server's library: the built-in recipes plus every recipe a
+     * player has saved. [owner] is null for a built-in, which nobody owns and everybody may copy.
+     */
+    private data class PresetRow(val preset: Preset, val owner: UUID?, val ownerName: String) {
+        /** Whether [player] may change this row. */
+        fun ownedBy(player: UUID): Boolean = owner == null || owner == player
+    }
 
     private var ticker: BukkitTask? = null
 
@@ -167,6 +190,10 @@ class PomodoroContext(
         resources += AutoCloseable { Bukkit.getServicesManager().unregister(FocusAPI::class.java, this) }
 
         active.set(true)
+        // A reload starts this context with players already online; they never see a join event, so
+        // the totals have to be loaded here as well as from the listener. Otherwise every card
+        // would say "0" until the player reconnected.
+        Bukkit.getOnlinePlayers().forEach(::loadFocusTotal)
         ticker = Bukkit.getScheduler().runTaskTimer(host.plugin, Runnable { tick() }, TICK_PERIOD, TICK_PERIOD)
         resources += AutoCloseable { ticker?.cancel() }
         if (!textDisplay.available) {
@@ -195,6 +222,7 @@ class PomodoroContext(
         drafts.clear()
         namePrompts.clear()
         galleryPages.clear()
+        focusTotals.clear()
         presetMenuRequests.clear()
         openScreens.clear()
         presetService = null
@@ -276,6 +304,9 @@ class PomodoroContext(
     private fun recordFocus(event: PomodoroEvent.FocusEarned) {
         val store = focusLog ?: return
         val session = event.session
+        // The running total moves with the round: a consumer that reads it now must not have to
+        // wait for the next join to learn about this one.
+        focusTotals.merge(event.owner, event.durationSeconds.toLong(), Long::plus)
         store.logWork(
             event.owner,
             session.preset.id,
@@ -408,8 +439,30 @@ class PomodoroContext(
         drafts.remove(event.player.uniqueId)
         namePrompts.remove(event.player.uniqueId)
         galleryPages.remove(event.player.uniqueId)
+        focusTotals.remove(event.player.uniqueId)
         presetMenuRequests.remove(event.player.uniqueId)
         openScreens.remove(event.player.uniqueId)
+    }
+
+    /**
+     * Loads the player's focus total when they join.
+     *
+     * The read is on the storage worker and the answer lands in the cache, so the chat card and the
+     * personal panel can ask for the number without touching a disk.
+     */
+    @EventHandler
+    fun join(event: PlayerJoinEvent) = loadFocusTotal(event.player)
+
+    private fun loadFocusTotal(player: Player) {
+        val store = focusLog ?: return
+        val id = player.uniqueId
+        store.totalSeconds(id).whenComplete { total, error ->
+            if (error != null) {
+                host.plugin.logger.log(Level.WARNING, "Pomodoro focus total read failed", error)
+                return@whenComplete
+            }
+            focusTotals[id] = total
+        }
     }
 
     // ── Gui ──────────────────────────────────────────────────────────────────────────────────
@@ -468,6 +521,36 @@ class PomodoroContext(
     }
 
     /**
+     * The focused seconds this player has logged.
+     *
+     * The number is read from storage when the player joins and kept in memory afterwards, so a
+     * consumer may ask on the chat path without waiting for a disk.
+     */
+    override fun totalFocusSeconds(owner: UUID): Long = focusTotals[owner] ?: 0L
+
+    /** Whether the bossbar readout is on for [owner]; the configured default until the player says otherwise. */
+    override fun bossbarEnabled(owner: UUID): Boolean = bossbarPrefs[owner] ?: settings.bossbarDefault
+
+    /** Whether the title readout is on for [owner]; the configured default until the player says otherwise. */
+    override fun titleEnabled(owner: UUID): Boolean = titlePrefs[owner] ?: settings.titleDefault
+
+    /**
+     * Flips one of the two readouts for [owner].
+     *
+     * The switch belongs to the personal-settings panel, which shows the state and has to redraw
+     * itself afterwards — so the flip happens here, where the preference lives, and the panel only
+     * asks for it.
+     */
+    override fun toggleReadout(owner: UUID, which: String): Boolean {
+        val player = Bukkit.getPlayer(owner) ?: return false
+        return when (which.lowercase(Locale.ROOT)) {
+            "bossbar" -> { visuals(player, "bossbar", !bossbarOn(player)); true }
+            "title" -> { visuals(player, "title", !titleOn(player)); true }
+            else -> false
+        }
+    }
+
+    /**
      * A preset being edited. [original] is the stored value (null for a brand-new preset) and
      * [working] is what the editor is showing. Save writes [working]; cancel drops the draft.
      */
@@ -477,21 +560,22 @@ class PomodoroContext(
 
     override fun isActive(player: Player): Boolean = active.get()
 
-    override fun openMainMenu(player: Player) = openPresetMenu(player, Screen.MAIN, 0)
+    override fun openMainMenu(player: Player) = openPresetMenu(player, 0)
 
     /**
-     * The colonnade's variable cells.
+     * The screen's variable cells.
      *
-     * The seven functions themselves come from `ui.yml` (icon, label, lore and the command each runs); only
-     * what depends on the session or the preferences is supplied here.
+     * The functions themselves come from `ui.yml` (icon, label, lore and the command each runs); only
+     * what depends on the session is supplied here.
+     *
+     * The readout is the only one left: the presets are the list in the white area, and the three
+     * verbs — pause, break, stop — are the gray rail's job.
      */
     private fun colonnadeCells(player: Player): Map<Int, UIAPI.UIElement> {
         val session = sessionService.get(player.uniqueId)
         return mapOf(
             CELL_READOUT to cells.status(player, session),
-            CELL_START to cells.start(session),
-            CELL_BOSSBAR to cells.toggle(bossbarOn(player), "bossbar"),
-            CELL_TITLE to cells.toggle(titleOn(player), "title"),
+            CELL_HOLD to cells.pauseOrResume(session),
         )
     }
 
@@ -510,21 +594,34 @@ class PomodoroContext(
     }
 
     override fun presetStart(player: Player, index: Int): Boolean {
-        val preset = presetAt(player, index) ?: return false
+        val row = presetAt(player, index) ?: return false
         click(player)
-        startWith(player, preset)
+        startWith(player, row.preset)
         return true
     }
 
     override fun presetEdit(player: Player, index: Int): Boolean {
-        val preset = presetAt(player, index) ?: return false
+        val row = presetAt(player, index) ?: return false
+        // Somebody else's recipe is not the player's to change; the cell offers a copy instead, and
+        // the command refuses the same way.
+        if (!row.ownedBy(player.uniqueId)) {
+            play(player) { it.uiFail }
+            host.messages.send(player, "pomodoro-preset-not-owned")
+            return true
+        }
         click(player)
-        openEditor(player, preset)
+        openEditor(player, row.preset)
         return true
     }
 
     override fun presetDelete(player: Player, index: Int): Boolean {
-        val preset = presetAt(player, index) ?: return false
+        val row = presetAt(player, index) ?: return false
+        if (!row.ownedBy(player.uniqueId)) {
+            play(player) { it.uiFail }
+            host.messages.send(player, "pomodoro-preset-not-owned")
+            return true
+        }
+        val preset = row.preset
         // A built-in preset is the same on every server, so deleting it would only be undone by the next
         // restart — the refusal is the same one the gallery's shift-click gives.
         if (preset.builtin) {
@@ -544,15 +641,15 @@ class PomodoroContext(
      * what the cell was drawn from, which is why this reads it rather than querying again — a query could
      * have moved the entry out from under the click.
      */
-    private fun presetAt(player: Player, index: Int): Preset? {
-        val presets = galleryPages[player.uniqueId] ?: return null
-        return presets.getOrNull(index)
+    private fun presetAt(player: Player, index: Int): PresetRow? {
+        val rows = galleryPages[player.uniqueId] ?: return null
+        return rows.getOrNull(index)
     }
 
     override fun presetCopy(player: Player, index: Int): Boolean {
-        val preset = presetAt(player, index) ?: return false
+        val row = presetAt(player, index) ?: return false
         click(player)
-        duplicatePreset(player, preset)
+        duplicatePreset(player, row.preset)
         return true
     }
 
@@ -584,18 +681,28 @@ class PomodoroContext(
 
     override fun editorReset(player: Player) = run { click(player); resetToDefault(player) }
 
-    /** `/pomodoro presets` — straight to the gallery, without passing through the colonnade. */
-    override fun openPresets(player: Player) = openGallery(player, 0)
+    /** `/pomodoro presets` — the same screen, without the ceremony of a second route. */
+    override fun openPresets(player: Player) = openPresetMenu(player, 0)
 
-    private fun openGallery(player: Player, requested: Int) = openPresetMenu(player, Screen.GALLERY, requested)
-
-    private fun openPresetMenu(player: Player, screen: Screen, page: Int) {
+    /**
+     * The preset screen.
+     *
+     * The white area holds **the server's library**: the built-in recipes and every recipe a player
+     * has saved, with a player's own marked as theirs. The list is shared because a recipe somebody
+     * else wrote is exactly as usable as one you wrote yourself, and a menu that hides it is a menu
+     * that hides a good idea.
+     *
+     * The first row is not a preset but the way to make one: creating a recipe is the first thing a
+     * player does when the library does not hold the one they want, so it sits in the middle of the
+     * list rather than on the rail — the rail is for the verbs of the running session.
+     */
+    private fun openPresetMenu(player: Player, page: Int) {
         val service = presetService ?: return
         val viewer = player.uniqueId
         val previousInventory: Inventory? = player.openInventory.topInventory
         val request = Any()
         presetMenuRequests[viewer] = request
-        service.list(viewer).whenComplete { presets, error ->
+        service.everyone().whenComplete { shared, error ->
             host.mainThread(active::get) {
                 if (!presetMenuRequests.remove(viewer, request) || !player.isOnline ||
                     player.openInventory.topInventory != previousInventory
@@ -605,18 +712,19 @@ class PomodoroContext(
                     host.messages.send(player, "internal-error")
                     return@mainThread
                 }
-                val main = screen == Screen.MAIN
-                val entries = presets.withIndex().let { if (main) it.sortedBy { entry -> entry.value.builtin } else it.toList() }
-                galleryPages[viewer] = presets
-                openScreens[viewer] = screen
+                val rows = buildRows(service, shared)
+                galleryPages[viewer] = rows
+                openScreens[viewer] = Screen.MAIN
                 ui()?.openList(
-                    viewer, if (main) SCREEN_MAIN else SCREEN_GALLERY,
-                    elements = entries.map { (index, preset) -> cells.preset(player, preset, index) },
+                    viewer, SCREEN_MAIN,
+                    elements = listOf(cells.create(player)) +
+                        rows.mapIndexed { index, row ->
+                            cells.preset(player, row.preset, index, row.ownedBy(viewer), row.ownerName)
+                        },
                     page = page,
-                    overrides = if (main) colonnadeCells(player) else
-                        mapOf(CELL_READOUT to cells.galleryCore(player, presets.size, settings.customPresetLimit)),
+                    overrides = colonnadeCells(player),
                     bindings = UIBindings(
-                        onBack = { if (main) openMainMenuOfPlugin(player) else openMainMenu(player) },
+                        onBack = { openMainMenuOfPlugin(player) },
                         onMainMenu = { openMainMenuOfPlugin(player) },
                         onClose = { click(player); player.closeInventory() },
                     ),
@@ -624,6 +732,16 @@ class PomodoroContext(
             }
         }
     }
+
+    /**
+     * The rows of the shared list: the built-ins first, then everybody's own recipes.
+     *
+     * The built-ins come first because they are the recipes that work on every server, and a list
+     * that starts with a stranger's experiment is a list that starts with an accident.
+     */
+    private fun buildRows(service: PresetService, shared: List<OwnedPreset>): List<PresetRow> =
+        service.builtins().map { PresetRow(it, null, "") } +
+            shared.map { PresetRow(it.preset, it.owner, it.ownerName) }
 
     /**
      * The "main menu" binding's destination: the plugin's own main menu.
@@ -721,7 +839,7 @@ class PomodoroContext(
      * already has.
      */
     private fun copyName(player: Player, base: String): String {
-        val taken = galleryPages[player.uniqueId].orEmpty().map { it.name }.toSet()
+        val taken = galleryPages[player.uniqueId].orEmpty().map { it.preset.name }.toSet()
         val label = host.messages.text(player, "pomodoro-editor-copy-suffix")
         for (n in 1..MAX_COPY_ATTEMPTS) {
             val candidate = "$base $label$n"
@@ -740,7 +858,10 @@ class PomodoroContext(
             // A new preset and an edited one are the same screen; the wording is what differs, and that is
             // state rather than config.
             title = if (draft.creating) host.messages.text(player, "pomodoro-editor-new-title", draft.working.name) else null,
-            overrides = mapOf(CELL_READOUT to cells.preview(player, draft.working, draft.creating)),
+            // The fields arrive with their values already in them: a name that carries a number cannot be
+            // a language key, so a key with a placeholder in it would show the placeholder.
+            overrides = cells.editorFields(player, draft.working) +
+                mapOf(CELL_READOUT to cells.preview(player, draft.working, draft.creating)),
             bindings = UIBindings(
                 onBack = { click(player); cancelEdit(player) },
                 onMainMenu = { openMainMenuOfPlugin(player) },
@@ -850,7 +971,7 @@ class PomodoroContext(
             name = copyName(player, draft.working.name),
             builtin = false,
         )
-        service.save(player.uniqueId, copy).whenComplete { saved, error ->
+        service.save(player.uniqueId, player.name, copy).whenComplete { saved, error ->
             host.mainThread(active::get) {
                 if (error != null) {
                     reportSaveFailure(player, error)
@@ -879,7 +1000,7 @@ class PomodoroContext(
             detail = host.messages.text(player, "pomodoro-confirm-delete-detail", preset.name),
             onYes = { deletePreset(player, preset) },
             // Backing out of a question is an answer, and the rail that leads back is the same refusal.
-            onNo = { click(player); openGallery(player, 0) },
+            onNo = { click(player); openPresetMenu(player, 0) },
         )
     }
 
@@ -907,7 +1028,7 @@ class PomodoroContext(
                     play(player) { it.uiFail }
                     host.messages.send(player, "pomodoro-preset-gone")
                 }
-                openGallery(player, 0)
+                openPresetMenu(player, 0)
             }
         }
     }
@@ -915,7 +1036,7 @@ class PomodoroContext(
     private fun savePreset(player: Player) {
         val service = presetService ?: return
         val draft = drafts[player.uniqueId] ?: return
-        service.save(player.uniqueId, draft.working.asCustom()).whenComplete { saved, error ->
+        service.save(player.uniqueId, player.name, draft.working.asCustom()).whenComplete { saved, error ->
             host.mainThread(active::get) {
                 if (error != null) {
                     reportSaveFailure(player, error)
@@ -924,7 +1045,7 @@ class PomodoroContext(
                 drafts[player.uniqueId] = Draft(original = saved, working = saved)
                 play(player) { it.uiSuccess }
                 host.messages.send(player, "pomodoro-preset-saved", saved.name)
-                openGallery(player, 0)
+                openPresetMenu(player, 0)
             }
         }
     }
@@ -944,9 +1065,9 @@ class PomodoroContext(
     private enum class Field { WORK, BREAK, LONG_BREAK, SESSIONS }
 
     private fun cancelEdit(player: Player) {
-        val draft = drafts.remove(player.uniqueId) ?: run { openGallery(player, 0); return }
+        val draft = drafts.remove(player.uniqueId) ?: run { openPresetMenu(player, 0); return }
         if (draft.creating) host.messages.send(player, "pomodoro-preset-discarded")
-        openGallery(player, 0)
+        openPresetMenu(player, 0)
     }
 
     // ── commands ─────────────────────────────────────────────────────────────────────────────
@@ -957,12 +1078,14 @@ class PomodoroContext(
             return
         }
         val service = presetService ?: return
-        service.list(player.uniqueId).whenComplete { presets, error ->
+        // The library is shared, so a name somebody else saved is a name this player may start.
+        service.everyone().whenComplete { shared, error ->
             host.mainThread(active::get) {
                 if (error != null) {
                     host.messages.send(player, "internal-error")
                     return@mainThread
                 }
+                val presets = service.builtins() + shared.map { it.preset }
                 val target = presets.firstOrNull {
                     it.id.equals(presetName, ignoreCase = true) || it.name.equals(presetName, ignoreCase = true)
                 }
@@ -1061,7 +1184,9 @@ class PomodoroContext(
         val service = presetService ?: return emptyList()
         // getNow returns the fallback when the load is still in flight and throws when it failed;
         // neither may take a tab-completion down.
-        val presets = runCatching { service.list(player.uniqueId).getNow(emptyList()) }.getOrDefault(emptyList())
+        val presets = runCatching {
+            service.builtins() + service.everyone().getNow(emptyList()).map { it.preset }
+        }.getOrDefault(emptyList())
         return presets.map { it.id }.filter { it.startsWith(partial, ignoreCase = true) }
     }
 
@@ -1095,9 +1220,9 @@ class PomodoroContext(
          * bottom row, so the readout is where every panel expects it.
          */
         const val CELL_READOUT = 50
-        const val CELL_START = 21
-        const val CELL_BOSSBAR = 30
-        const val CELL_TITLE = 31
+
+        /** The hold key of the rail: it stops the clock, and it lets it go again. */
+        const val CELL_HOLD = 22
 
         /** Every 20 ticks, i.e. once a second — the granularity of the countdown itself. */
         const val TICK_PERIOD = 20L

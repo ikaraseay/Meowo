@@ -3,6 +3,7 @@ package com.meowo.core
 import com.meowo.api.PlayerGender
 import com.meowo.api.PlayerGenderAPI
 import com.meowo.api.chat.ChatModerationAPI
+import com.meowo.platform.MenuChrome
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.event.ClickEvent
 import net.kyori.adventure.text.format.NamedTextColor
@@ -47,19 +48,23 @@ class MainMenuIntegrationTest {
     @Test fun `navigation swaps content and keeps the pink divider exit fixed`() {
         val viewer = server.addPlayer("Viewer")
         server.dispatchCommand(viewer, "meowo menu")
-        assertEquals(Material.WHITE_BED, ui.page!!.buttons[21]?.item?.type)
+        // The white area is centred, so a feature is found by what it shows rather than by the
+        // slot number the file names it with.
+        assertEquals(Material.WHITE_BED, ui.page!!.buttons[ui.slotWith(Material.WHITE_BED)]?.item?.type)
         assertEquals(Material.MAP, ui.page!!.buttons[9]?.item?.type)
-        assertEquals(Material.CLOCK, ui.page!!.buttons[23]?.item?.type)
+        assertEquals(Material.CLOCK, ui.page!!.buttons[ui.slotWith(Material.CLOCK)]?.item?.type)
         // Empty feature cells are white glass, not holes and not buttons.
-        assertEquals(Material.WHITE_STAINED_GLASS_PANE, ui.page!!.buttons[22]?.item?.type)
-        assertEquals("", ui.page!!.buttons[22]?.action)
-        assertEquals("meowo eco daily", ui.page!!.buttons[34]?.action)
+        val empty = MenuChrome.CONTENT_SLOTS.first { ui.page!!.buttons[it]?.action.isNullOrEmpty() }
+        assertEquals(Material.WHITE_STAINED_GLASS_PANE, ui.page!!.buttons[empty]?.item?.type)
+        assertEquals("", ui.page!!.buttons[empty]?.action)
+        assertEquals("meowo eco daily", ui.page!!.buttons[ui.slotWith(Material.HONEY_BOTTLE)]?.action)
         ui.click(27)
         assertEquals("menu-help", ui.lastScreen)
-        assertEquals(Material.WRITTEN_BOOK, ui.page!!.buttons[14]?.item?.type)
+        assertEquals(Material.WRITTEN_BOOK, ui.page!!.buttons[ui.slotWith(Material.WRITTEN_BOOK)]?.item?.type)
         assertEquals(
             listOf(Material.WRITABLE_BOOK, Material.CHEST, Material.SHIELD, Material.SPYGLASS, Material.EMERALD, Material.LANTERN),
-            listOf(21, 23, 25, 30, 32, 34).map { ui.page!!.buttons[it]?.item?.type },
+            listOf(Material.WRITABLE_BOOK, Material.CHEST, Material.SHIELD, Material.SPYGLASS, Material.EMERALD, Material.LANTERN)
+                .map { ui.page!!.buttons[ui.slotWith(it)]?.item?.type },
         )
         assertEquals(Material.WHITE_STAINED_GLASS_PANE, ui.page!!.buttons[10]?.item?.type)
         assertEquals(Material.WHITE_STAINED_GLASS_PANE, ui.page!!.buttons[36]?.item?.type)
@@ -96,15 +101,17 @@ class MainMenuIntegrationTest {
         val customName = Component.text("Nickname")
         viewer.playerListName(customName)
         server.dispatchCommand(viewer, "meowo menu settings")
-        assertEquals(Material.PURPLE_DYE, ui.page!!.buttons[21]!!.item.type)
-        ui.click(21)
+        val genderCell = genderSlot()
+        assertEquals(Material.PURPLE_DYE, ui.page!!.buttons[genderCell]!!.item.type)
+        ui.click(genderCell)
         assertEquals(" ☆ Nickname", plain.serialize(viewer.playerListName()))
         assertEquals(TextColor.color(0x67B7FF), viewer.playerListName().children().first().color())
         assertEquals(PlayerGender.MALE, gender().genderOf(viewer.uniqueId))
-        assertEquals(Material.LIGHT_BLUE_DYE, ui.page!!.buttons[21]!!.item.type)
-        assertTrue(ui.page!!.buttons[21]!!.item.itemMeta!!.lore()!!.any { plain.serialize(it).contains("Click to toggle") })
-        assertEquals(Material.WHITE_STAINED_GLASS_PANE, ui.page!!.buttons[23]!!.item.type)
-        ui.click(21)
+        assertEquals(Material.LIGHT_BLUE_DYE, ui.page!!.buttons[genderCell]!!.item.type)
+        assertTrue(ui.page!!.buttons[genderCell]!!.item.itemMeta!!.lore()!!.any { plain.serialize(it).contains("Click to toggle") })
+        val empty = MenuChrome.CONTENT_SLOTS.first { ui.page!!.buttons[it]?.action.isNullOrEmpty() }
+        assertEquals(Material.WHITE_STAINED_GLASS_PANE, ui.page!!.buttons[empty]!!.item.type)
+        ui.click(genderCell)
         assertEquals(TextColor.color(0xFF91C6), viewer.playerListName().children().first().color())
         assertEquals(PlayerGender.FEMALE, gender().genderOf(viewer.uniqueId))
 
@@ -114,16 +121,28 @@ class MainMenuIntegrationTest {
         assertEquals(" ☆ Nickname", plain.serialize(viewer.playerListName()))
         assertEquals(TextColor.color(0xFF91C6), viewer.playerListName().children().first().color())
         server.dispatchCommand(viewer, "meowo menu settings")
-        ui.click(21)
+        ui.click(genderSlot())
         assertEquals(" ☆ Nickname", plain.serialize(viewer.playerListName()))
         assertEquals(TextColor.color(0xC9ADF5), viewer.playerListName().children().first().color())
         assertEquals(PlayerGender.NONE, gender().genderOf(viewer.uniqueId))
     }
 
+    @Test fun `the settings switches name the pomodoro they control`() {
+        val viewer = server.addPlayer("Viewer")
+        viewer.setLocale(Locale.SIMPLIFIED_CHINESE)
+        server.dispatchCommand(viewer, "meowo menu settings")
+        val names = ui.page!!.buttons.values.mapNotNull { cell ->
+            cell.item.itemMeta?.displayName()?.let { plain.serialize(it) }
+        }
+        // These two sit beside unrelated settings; a bare "进度条/屏幕标题" reads like a menu title.
+        assertTrue(names.any { it.contains("番茄钟进度条") }, "the bossbar switch must name the pomodoro: $names")
+        assertTrue(names.any { it.contains("番茄钟屏幕标题") }, "the title switch must name the pomodoro: $names")
+    }
+
     @Test fun `a star keeps the existing scoreboard status suffix`() {
         val viewer = server.addPlayer("Viewer")
         server.dispatchCommand(viewer, "meowo menu settings")
-        ui.click(21)
+        ui.click(genderSlot())
         assertEquals(" ☆ Viewer '", plain.serialize(viewer.playerListName()))
         server.dispatchCommand(viewer, "meowo afk")
         assertEquals(" ☆ Viewer '", plain.serialize(viewer.playerListName()))
@@ -135,7 +154,10 @@ class MainMenuIntegrationTest {
         val viewer = server.addPlayer("Viewer")
         val reader = server.addPlayer("Reader")
         server.dispatchCommand(viewer, "meowo menu settings")
-        assertEquals("meowo nickname", ui.page!!.buttons[34]?.action)
+        assertTrue(
+            ui.page!!.buttons.values.any { it.action == "meowo nickname" },
+            "the settings page must offer the nickname editor",
+        )
         val tenCharacters = "春风吹过漫山遍野花开"
         server.dispatchCommand(viewer, "meowo nickname set $tenCharacters")
         server.dispatchCommand(viewer, "meowo nickname set ${tenCharacters}了")
@@ -170,6 +192,12 @@ class MainMenuIntegrationTest {
     }
 
     private fun gender() = requireNotNull(Bukkit.getServicesManager().load(PlayerGenderAPI::class.java))
+
+    /** The gender switch's slot: its label and icon change with the state, so its action is the name. */
+    private fun genderSlot(): Int = requireNotNull(
+        ui.page!!.buttons.entries.firstOrNull { it.value.action == "meowo menu gender cycle" },
+        { "the gender switch must be on the settings page" },
+    ).key
 
     private fun clickAction(component: Component): ClickEvent<*>? =
         component.clickEvent() ?: component.children().firstNotNullOfOrNull(::clickAction)

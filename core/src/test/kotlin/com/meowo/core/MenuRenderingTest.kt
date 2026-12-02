@@ -198,26 +198,28 @@ class MenuRenderingTest {
     @Test fun `timer opens with custom presets centered and actions on the frame`() {
         server.dispatchCommand(player, "pomodoro create")
         server.dispatchCommand(player, "pomodoro editor save")
-        awaitMaterial(MenuChrome.TOP_CENTER_SLOT, Material.WRITABLE_BOOK)
+        // The create entry is the first element of the recipe list, so it lands in the middle of
+        // the white area rather than on a gray rail.
+        awaitMaterial(23, Material.WRITABLE_BOOK)
         server.dispatchCommand(player, "pomodoro gui")
         assertEquals(Material.PAPER, material(MenuChrome.PAGE_STATUS_SLOT))
-        assertEquals(setOf(22, 23, 24), MenuChrome.CONTENT_SLOTS.filter {
+        // The create entry, the built-in recipes and the custom one: centred in the white area.
+        assertEquals(setOf(22, 23, 24, 32), MenuChrome.CONTENT_SLOTS.filter {
             material(it) != Material.WHITE_STAINED_GLASS_PANE
         }.toSet())
-        val firstPreset = player.openInventory.topInventory.getItem(23)!!.itemMeta.displayName()!!
+        val firstPreset = player.openInventory.topInventory.getItem(24)!!.itemMeta.displayName()!!
         assertTrue(PlainTextComponentSerializer.plainText().serialize(firstPreset).contains("Custom"))
-        // Ten actions: five mirror pairs on the gray frame, none of them in the white area.
-        listOf(11, 17, 20, 26, 29, 35, 38, 44, 49, 51).forEach { slot ->
+        // Three actions: one mirror pair and the spare key on the axis, none in the white area.
+        listOf(11, 17, MenuChrome.TOP_CENTER_SLOT).forEach { slot ->
             assertTrue(material(slot) != Material.WHITE_STAINED_GLASS_PANE, "the action at $slot is missing")
         }
-        click(23, ClickType.RIGHT)
-        awaitMaterial(MenuChrome.PAGE_STATUS_SLOT, Material.CLOCK)
+        assertTrue(MenuChrome.CONTENT_SLOTS.none { it in setOf(11, 17, MenuChrome.TOP_CENTER_SLOT) })
 
-        val ui = server.servicesManager.load(UIAPI::class.java)!!
-        val presets = List(3) { UIAPI.UIElement("CLOCK", "Preset ${it + 1}", action = "@none") }
-        ui.openList(player.uniqueId, "pomodoro-gallery", presets)
-        assertEquals(setOf(22, 23, 24), MenuChrome.CONTENT_SLOTS.filter { material(it) == Material.CLOCK }.toSet())
-        assertEquals(Material.WRITABLE_BOOK, material(MenuChrome.TOP_CENTER_SLOT))
+        // The editor holds six fields in the white area behind the same three-verb rail.
+        server.dispatchCommand(player, "pomodoro presets")
+        click(24, ClickType.RIGHT)
+        awaitMaterial(MenuChrome.PAGE_STATUS_SLOT, Material.CLOCK)
+        assertEquals(Material.NAME_TAG, material(23))
     }
 
     @Test fun `shift right favorites an icon without activating it or editing the inventory`() {

@@ -56,15 +56,15 @@
 
 | 项目 | 实测值 |
 |---|---|
-| 测试 | **1539 个**，0 failure / 0 error，**0 skipped** |
-| 总体行覆盖率 | **83.88%**（门禁 ≥ 70%） |
+| 测试 | **1538 个**，0 failure / 0 error，**0 skipped** |
+| 总体行覆盖率 | **83.53%**（门禁 ≥ 70%） |
 | economy domain 行覆盖率 | **94.74%**（门禁 ≥ 90%） |
-| 语言键 | 中英各 **785** 键（顶层键，不含 `help-header` 块标量里的命令行），键名与占位符完全对齐 |
+| 语言键 | 中英各 **799** 键（顶层键，不含 `help-header` 块标量里的命令行），键名与占位符完全对齐 |
 | 构建 | `BUILD SUCCESSFUL` |
 | 产物 | `core/build/libs/Meowo-26.0.1.jar`（单 jar，含全部 context，约 3.4 MB） |
 
-分模块（同一次运行）：`agents` 471 · `core` 331 · `chat` 170 · **`platform` 131** ·
-`pomodoro` 82 · `ui` 62 · `nametag` 40 · **`invsee` 37** · `mine` 36 · `economy` 42 ·
+分模块（同一次运行）：`agents` 471 · `core` 338 · `chat` 170 · **`platform` 134** ·
+`pomodoro` 86 · `ui` 76 · `nametag` 40 · **`invsee` 37** · `mine` 36 · `economy` 42 ·
 **`avatar` 26** · `teleport` 23 · `webapi` 19 · `sit` 11 · `shop` 10 · `home` 9 ·
 `shared` 8 · `render` 2。
 

@@ -110,6 +110,14 @@ interface UIAPI {
          * permission: the config cannot name the condition.
          */
         val hidden: Boolean = false,
+        /**
+         * Whose skin a `PLAYER_HEAD` should wear.
+         *
+         * A head is the one icon whose picture is not in the config: it belongs to a player, and
+         * the profile card should show the reader their own face rather than the default skin.
+         * Null leaves the vanilla head alone for every other screen.
+         */
+        val skullOwner: UUID? = null,
     )
 }
 

@@ -45,9 +45,16 @@ screens:
 
         assertEquals(6, layout.defaultRows)
         assertNotNull(layout.screen("pomodoro"), "the colonnade must be shipped")
-        assertEquals(20, layout.screen("pomodoro-gallery")!!.contentSlots.size, "four rows of five")
-        assertTrue(layout.screen("pomodoro-gallery")!!.isList)
+        assertEquals(20, layout.screen("pomodoro")!!.contentSlots.size, "four rows of five")
+        assertTrue(layout.screen("pomodoro")!!.isList)
         assertNotNull(layout.screen("pomodoro-editor"))
+        // The profile is one card plus the mailbox, not one item per line: eight cells read as
+        // eight separate facts and made the panel look like a wall.
+        val profile = layout.screen("menu-profile")
+        assertNotNull(profile)
+        assertEquals(2, profile!!.buttons.size)
+        assertEquals("PLAYER_HEAD", profile.buttons[22]?.icon)
+        assertTrue(profile.buttons.values.any { it.action == "meowo menu mail" })
         assertNotNull(layout.screen("confirm"))
     }
 

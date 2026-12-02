@@ -50,4 +50,11 @@ class DurationsTest {
         assertEquals("2h", Durations.since(start, now = start + minutes(120)))
         assertEquals("0m", Durations.since(start, now = start - minutes(10)))
     }
+
+    @Test fun `a playtime statistic is ticks, not minutes`() {
+        // 20 ticks per second: 144,000 ticks is two hours. Reading it as minutes was the
+        // `41045d 4h` card a player with a few weeks of playtime used to see.
+        assertEquals("2h", Durations.fromTicks(144_000))
+        assertEquals("0m", Durations.fromTicks(10))
+    }
 }

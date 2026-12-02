@@ -2,6 +2,7 @@ package com.meowo.pomodoro.application
 
 import com.meowo.pomodoro.PomodoroSettings
 import com.meowo.pomodoro.application.repository.PresetRepository
+import com.meowo.pomodoro.domain.OwnedPreset
 import com.meowo.pomodoro.domain.Preset
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
@@ -16,17 +17,23 @@ import java.util.concurrent.CompletableFuture
  */
 private class FakePresetRepository : PresetRepository {
     val rows = linkedMapOf<Pair<UUID, String>, Preset>()
+    val names = mutableMapOf<UUID, String>()
     var closed = false
 
     override fun all(owner: UUID): CompletableFuture<List<Preset>> =
         CompletableFuture.completedFuture(rows.filterKeys { it.first == owner }.values.toList())
+
+    override fun everyone(): CompletableFuture<List<OwnedPreset>> =
+        CompletableFuture.completedFuture(
+            rows.map { (key, preset) -> OwnedPreset(key.first, names[key.first] ?: "", preset) },
+        )
 
     /**
      * Fails from inside the future rather than before it, exactly as the SQLite repository does when
      * its worker refuses a write — so the service's propagation is exercised against the same shape
      * of failure it meets in production.
      */
-    override fun save(owner: UUID, preset: Preset, limit: Int): CompletableFuture<Preset> =
+    override fun save(owner: UUID, ownerName: String, preset: Preset, limit: Int): CompletableFuture<Preset> =
         CompletableFuture.supplyAsync {
             val owned = rows.keys.count { it.first == owner }
             // Mirrors `SqlitePresetRepository.save`: the cap counts the rows **other** than this
@@ -35,6 +42,7 @@ private class FakePresetRepository : PresetRepository {
             val existing = rows.containsKey(owner to preset.id)
             check(owned - (if (existing) 1 else 0) < limit) { "preset limit reached" }
             rows[owner to preset.id] = preset
+            names[owner] = ownerName
             preset
         }
 
@@ -72,7 +80,7 @@ class PresetServiceTest {
     @Test fun `list returns built-ins before custom presets`() {
         val repo = FakePresetRepository()
         val service = PresetService(repo) { settings() }
-        service.save(owner, custom()).await()
+        service.save(owner, "Tester", custom()).await()
         val list = service.list(owner).await()
         assertEquals(listOf("standard", custom().id), list.map { it.id })
         assertTrue(list.first().builtin)
@@ -90,7 +98,7 @@ class PresetServiceTest {
         val repo = FakePresetRepository()
         val service = PresetService(repo) { settings() }
         assertEquals(1, service.list(owner).await().size) // built-in only, cached
-        service.save(owner, custom()).await()
+        service.save(owner, "Tester", custom()).await()
         // A cached list would still show one entry here.
         assertEquals(2, service.list(owner).await().size)
     }
@@ -114,7 +122,7 @@ class PresetServiceTest {
         val repo = FakePresetRepository()
         val service = PresetService(repo) { settings() }
         assertEquals(1, service.list(owner).await().size) // cached: one built-in
-        service.save(owner, custom()).await()
+        service.save(owner, "Tester", custom()).await()
         // Straight after the write, with no waiting and no extra scheduling in between.
         assertEquals(2, service.list(owner).await().size, "the write returned but the cache was still there")
     }
@@ -123,7 +131,7 @@ class PresetServiceTest {
     @Test fun `the cache is already invalid when a delete returns`() {
         val repo = FakePresetRepository()
         val service = PresetService(repo) { settings() }
-        val stored = service.save(owner, custom()).await()
+        val stored = service.save(owner, "Tester", custom()).await()
         assertEquals(2, service.list(owner).await().size)
         service.delete(owner, stored.id).await()
         assertEquals(1, service.list(owner).await().size, "the delete returned but the cache was still there")
@@ -133,13 +141,13 @@ class PresetServiceTest {
         val repo = FakePresetRepository()
         val service = PresetService(repo) { settings() }
         val asBuiltin = custom().copy(builtin = true)
-        assertThrows(IllegalArgumentException::class.java) { service.save(owner, asBuiltin).await() }
+        assertThrows(IllegalArgumentException::class.java) { service.save(owner, "Tester", asBuiltin).await() }
     }
 
     @Test fun `delete removes a custom preset but refuses a builtin`() {
         val repo = FakePresetRepository()
         val service = PresetService(repo) { settings() }
-        val stored = service.save(owner, custom()).await()
+        val stored = service.save(owner, "Tester", custom()).await()
         assertFalse(service.delete(owner, "standard").await(), "a builtin preset must not be deletable")
         assertTrue(service.delete(owner, stored.id).await())
         assertEquals(listOf("standard"), service.list(owner).await().map { it.id })
@@ -148,9 +156,9 @@ class PresetServiceTest {
     @Test fun `the per-player limit is enforced`() {
         val repo = FakePresetRepository()
         val service = PresetService(repo) { settings(limit = 1) }
-        service.save(owner, custom(name = "First")).await()
+        service.save(owner, "Tester", custom(name = "First")).await()
         val second = custom(id = "22222222-2222-2222-2222-222222222222", name = "Second")
-        assertThrows(java.util.concurrent.ExecutionException::class.java) { service.save(owner, second).await() }
+        assertThrows(java.util.concurrent.ExecutionException::class.java) { service.save(owner, "Tester", second).await() }
     }
 
     @Test fun `saving an existing preset still works when the player is at the limit`() {
@@ -159,10 +167,35 @@ class PresetServiceTest {
         // which it used not to: it counted every row, so a player who was full could not edit.
         val repo = FakePresetRepository()
         val service = PresetService(repo) { settings(limit = 1) }
-        val stored = service.save(owner, custom(name = "First")).await()
-        val renamed = service.save(owner, stored.copy(name = "Renamed")).await()
+        val stored = service.save(owner, "Tester", custom(name = "First")).await()
+        val renamed = service.save(owner, "Tester", stored.copy(name = "Renamed")).await()
         assertEquals("Renamed", renamed.name)
         assertEquals(listOf("standard", stored.id), service.list(owner).await().map { it.id })
+    }
+
+    @Test fun `the shared library lists every owner's custom presets with their names`() {
+        val repo = FakePresetRepository()
+        val service = PresetService(repo) { settings() }
+        val other = UUID.randomUUID()
+        service.save(owner, "Tester", custom()).await()
+        service.save(other, "Other", custom(id = "22222222-2222-2222-2222-222222222222")).await()
+
+        val shared = service.everyone().await()
+        // Built-ins are not rows: the shared list is exactly the custom presets that exist.
+        assertEquals(2, shared.size)
+        assertEquals(setOf("Tester" to owner, "Other" to other), shared.map { it.ownerName to it.owner }.toSet())
+    }
+
+    @Test fun `a save by one player invalidates the shared list seen by another`() {
+        val repo = FakePresetRepository()
+        val service = PresetService(repo) { settings() }
+        val other = UUID.randomUUID()
+        assertEquals(0, service.everyone().await().size)   // cached as an empty library
+
+        service.save(other, "Other", custom(id = "22222222-2222-2222-2222-222222222222")).await()
+        // The other player's save must be visible without a reload: the shared entry belongs to
+        // the server, not to the player who happened to read it first.
+        assertEquals(listOf("Other"), service.everyone().await().map { it.ownerName })
     }
 
     @Test fun `close closes the repository underneath`() {
